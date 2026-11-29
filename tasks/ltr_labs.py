@@ -325,7 +325,7 @@ def enable_ltr_on_appnode(
 
         steps = [
             ("store datalake install",       "Datalake installation was successful",       "install datalake"),
-            ("store datalake all_in_one xxsmall", "Datalake all_in_one was brought up correctly", "configure all_in_one"),
+            ("store datalake all_in_one xsmall", "Datalake all_in_one was brought up correctly", "configure all_in_one"),
         ]
         try:
             for cmd, expected, desc in steps:
