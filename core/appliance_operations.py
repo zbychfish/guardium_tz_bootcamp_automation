@@ -1400,12 +1400,17 @@ def install_patch_on_appliance(
     user: Optional[str] = None,
     password: Optional[str] = None,
     debug: bool = False,
-    patch_numbers: Optional[List[str]] = None,) -> bool:
+    patch_numbers: Optional[List[str]] = None,
+    check_interval: Optional[int] = None,
+    max_checks: Optional[int] = None,) -> bool:
     
     import socket
 
     if not patch_selection and not patch_numbers:
         logger.error("patch_selection or patch_numbers is required")
+        return False
+    if check_interval is None or max_checks is None:
+        logger.error("check_interval and max_checks must be set in groups.yaml args")
         return False
 
     params = _get_appliance_connection_params(config, logger, appliance_name, user, password)
@@ -1523,7 +1528,7 @@ def install_patch_on_appliance(
                         time.sleep(10)
                         return monitor_patch_installation(
                             config=config, logger=logger, appliance_name=appliance_name,
-                            patch_numbers=None, check_interval=60, max_checks=60,
+                            patch_numbers=patch_numbers, check_interval=check_interval, max_checks=max_checks,
                             user=user, password=password, debug=debug
                         )
 
@@ -1757,7 +1762,8 @@ def install_and_monitor_patches(
     if not install_patch_on_appliance(
         config=config, logger=logger, appliance_name=appliance_name,
         patch_selection=patch_selection, reinstall_answer=reinstall_answer,
-        user=user, password=password, debug=debug
+        user=user, password=password, debug=debug,
+        check_interval=check_interval, max_checks=max_checks
     ):
         return False
 

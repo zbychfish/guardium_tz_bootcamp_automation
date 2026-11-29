@@ -3,7 +3,7 @@
 
 import time
 import traceback
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 from core.logger import get_logger
 from core.appliance_client import ApplianceClient
 from core.appliance_config_loader import ApplianceConfigLoader
@@ -958,12 +958,14 @@ def install_patches_all(
     reinstall_answer: str = "y",
     debug: bool = False,
     patch_order_file: str = None,
+    check_interval: int = None,
+    max_checks: int = None,
     **kwargs) -> bool:
 
     _header(logger, "INSTALL PATCHES ON ALL APPLIANCES (initiation only)")
 
-    if not patch_order_file:
-        logger.error("✗ patch_order_file must be set in groups.yaml args")
+    if not patch_order_file or check_interval is None or max_checks is None:
+        logger.error("✗ patch_order_file, check_interval and max_checks must be set in groups.yaml args")
         return False
 
     all_appliances = _get_all_appliances(config, logger)
@@ -987,6 +989,8 @@ def install_patches_all(
         patch_selection=None,
         patch_numbers=patch_numbers,
         reinstall_answer=reinstall_answer,
+        check_interval=check_interval,
+        max_checks=max_checks,
         debug=debug
     )
 
@@ -1076,14 +1080,21 @@ def install_patch_on_appliance_single(
     patch_filename: Optional[str] = None,
     reinstall_answer: str = "y",
     debug: bool = False,
+    patch_numbers: Optional[List[str]] = None,
+    check_interval: Optional[int] = None,
+    max_checks: Optional[int] = None,
     **kwargs) -> bool:
 
     if not appliance_name:
         logger.error("appliance_name is required")
         return False
 
-    if not patch_selection and not patch_filename:
-        logger.error("patch_selection or patch_filename is required")
+    if not patch_selection and not patch_filename and not patch_numbers:
+        logger.error("patch_selection, patch_filename or patch_numbers is required")
+        return False
+
+    if check_interval is None or max_checks is None:
+        logger.error("check_interval and max_checks must be set in groups.yaml args")
         return False
 
     if not patch_selection and patch_filename:
@@ -1128,6 +1139,9 @@ def install_patch_on_appliance_single(
         patch_selection=patch_selection,
         reinstall_answer=reinstall_answer,
         debug=debug,
+        patch_numbers=patch_numbers,
+        check_interval=check_interval,
+        max_checks=max_checks,
     )
 
 def copy_single_file_to_appliance_task(

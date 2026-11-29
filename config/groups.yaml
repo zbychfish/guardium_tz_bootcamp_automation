@@ -370,6 +370,8 @@ groups:
         args:
           reinstall_answer: "y"
           patch_order_file: "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/patches/patch_order.txt"
+          check_interval: 60
+          max_checks: 60
           debug: false
 
       - name: monitor_patches_all
@@ -1006,8 +1008,10 @@ groups:
         description: "Install datalake patch on appnode1"
         args:
           appliance_name: "appnode1"
-          patch_selection: "1"
+          patch_numbers: ["90241"]
           reinstall_answer: "y"
+          check_interval: 60
+          max_checks: 60
           debug: false
 
       - name: enable_ltr_on_appnode
@@ -1245,6 +1249,8 @@ groups:
           appliance_name: "appnode2"
           patch_selection: "1"
           reinstall_answer: "y"
+          check_interval: 60
+          max_checks: 60
           debug: false
 
       - name: create_gdp_mcp_api_key
