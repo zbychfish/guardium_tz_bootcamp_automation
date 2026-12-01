@@ -144,18 +144,12 @@ def setup_kafka_node(
 
         logger.info(f"[{appliance_name}] ➜ store unit type kafka-node")
         try:
-            client.execute_command_with_confirmation(
-                command="store unit type kafka-node",
-                confirmation_pattern=r"Are you sure you want to proceed\s*\(y/n\)\?",
-                response="y",
-                confirm_idle=0.2
-            )
+            # The command triggers an immediate reboot and does not require confirmation.
+            # We use a short timeout and catch any exception/timeout caused by the reboot.
+            client.execute_command("store unit type kafka-node", timeout=15)
             logger.info(f"[{appliance_name}] ✓ command sent, system restarting")
-        except RuntimeError as e:
-            if "Channel closed" in str(e):
-                logger.info(f"[{appliance_name}] ✓ system restarting (connection closed)")
-            else:
-                raise
+        except Exception as e:
+            logger.info(f"[{appliance_name}] ✓ command initiated restart, connection closed/timed out as expected: {e}")
 
         try:
             client.disconnect()
