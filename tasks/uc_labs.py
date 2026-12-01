@@ -195,8 +195,7 @@ def run_uc_and_setup_kafka_node(
     config,
     logger,
     verbose: bool = False,
-    collector_appliance: str = "coll1",
-    kafka_appliance: str = "kafka1",
+    appliance_name: str = None,
     wait_seconds: int = None,
     run_timeout: int = None,
     status_timeout: int = None,
@@ -205,30 +204,34 @@ def run_uc_and_setup_kafka_node(
     
     _header(logger, "RUN UC AND SETUP KAFKA NODE")
 
+    if appliance_name is None:
+        logger.error("✗ appliance_name must be set in groups.yaml args")
+        return False
+
     if wait_seconds is None or run_timeout is None or status_timeout is None:
         logger.error("✗ wait_seconds, run_timeout, and status_timeout must be set in groups.yaml args")
         return False
 
     appliance_loader = ApplianceConfigLoader(config_loader=config)
-    coll_config = appliance_loader.get_appliance(collector_appliance)
-    if not coll_config:
-        logger.error(f"✗ Appliance '{collector_appliance}' not found")
+    appliance_config = appliance_loader.get_appliance(appliance_name)
+    if not appliance_config:
+        logger.error(f"✗ Appliance '{appliance_name}' not found")
         return False
 
-    coll_host = coll_config.get('ip')
-    coll_type = coll_config.get('type')
+    host = appliance_config.get('ip')
+    appliance_type = appliance_config.get('type')
     cli_pwd = config.get_custom_variable('cli_pwd')
     if not cli_pwd:
         logger.error("✗ cli_pwd not found in custom_variables")
         return False
 
-    coll_prompt = appliance_loader.get_default_prompt(coll_type, configured=True) if coll_type else r">"
+    prompt = appliance_loader.get_default_prompt(appliance_type, configured=True) if appliance_type else r">"
 
-    logger.info(f"➜ grdapi run_universal_connector on {collector_appliance}")
-    client = ApplianceClient(host=coll_host, user="cli", password=cli_pwd, prompt_regex=coll_prompt,
+    logger.info(f"➜ grdapi run_universal_connector on {appliance_name}")
+    client = ApplianceClient(host=host, user="cli", password=cli_pwd, prompt_regex=prompt,
                              initial_pattern=None, timeout=300, strip_ansi=True, debug=debug)
     if not client.connect():
-        logger.error(f"✗ Failed to connect to {collector_appliance}")
+        logger.error(f"✗ Failed to connect to {appliance_name}")
         return False
 
     result = client.execute_command("grdapi run_universal_connector", timeout=run_timeout)
@@ -243,9 +246,9 @@ def run_uc_and_setup_kafka_node(
         logger.error(f"✗ Unexpected UC status: {status}")
         return False
     logger.info("✓ Guardium Universal Connector is running")
-
-    logger.info(f"➜ setup_kafka_node on {kafka_appliance}")
-    if not setup_kafka_node(config=config, logger=logger, appliance_name=kafka_appliance, debug=debug):
+ 
+    logger.info(f"➜ setup_kafka_node on {appliance_name}")
+    if not setup_kafka_node(config=config, logger=logger, appliance_name=appliance_name, debug=debug):
         return False
 
     logger.info(f"⌛ waiting {wait_seconds}s ({wait_seconds // 60} min)...")

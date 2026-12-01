@@ -824,6 +824,7 @@ groups:
         module: tasks.uc_labs
         description: "Setup kafka-node on kafka1"
         args:
+          appliance_name: "kafka1"
           wait_seconds: 5400
           run_timeout: 300
           status_timeout: 120
