@@ -137,7 +137,7 @@ def setup_kafka_node(
         client = ApplianceClient(
             host=host, user=user, password=params['password'],
             prompt_regex=params['prompt_regex'], initial_pattern=None,
-            timeout=60, strip_ansi=True, debug=debug
+            timeout=60, strip_ansi=True, debug=debug, logger=logger
         )
         if not client.connect():
             return False
@@ -165,7 +165,7 @@ def setup_kafka_node(
                 test_client = ApplianceClient(
                     host=host, user=params['user'], password=params['password'],
                     prompt_regex=params['prompt_regex'], initial_pattern=None,
-                    timeout=30, strip_ansi=True, debug=False
+                    timeout=30, strip_ansi=True, debug=False, logger=logger
                 )
                 if test_client.connect():
                     elapsed = int(time.time() - start_time)
@@ -229,7 +229,7 @@ def run_uc_and_setup_kafka_node(
 
     logger.info(f"➜ grdapi run_universal_connector on {appliance_name}")
     client = ApplianceClient(host=host, user="cli", password=cli_pwd, prompt_regex=prompt,
-                             initial_pattern=None, timeout=300, strip_ansi=True, debug=debug)
+                             initial_pattern=None, timeout=300, strip_ansi=True, debug=debug, logger=logger)
     if not client.connect():
         logger.error(f"✗ Failed to connect to {appliance_name}")
         return False
