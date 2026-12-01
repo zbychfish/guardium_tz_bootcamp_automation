@@ -355,36 +355,36 @@ groups:
           definitions_dir: "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/"
           debug: false
 
-      - name: prepare_appliances_for_patching
-        function: prepare_appliances_for_patching_all
-        module: tasks.setup_appliances
-        description: "Prepare ALL appliances for patching by copying *.sig files to /var/log/guard/patches/ (parallel execution, max 20)"
-        args:
-          patches_source_dir: "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/patches/"
-          debug: false
+      # - name: prepare_appliances_for_patching
+      #   function: prepare_appliances_for_patching_all
+      #   module: tasks.setup_appliances
+      #   description: "Prepare ALL appliances for patching by copying *.sig files to /var/log/guard/patches/ (parallel execution, max 20)"
+      #   args:
+      #     patches_source_dir: "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/patches/"
+      #     debug: false
 
-      - name: install_patches_all
-        function: install_patches_all
-        module: tasks.setup_appliances
-        description: "Initiate patch installation on ALL appliances in parallel (no monitoring)"
-        args:
-          reinstall_answer: "y"
-          patch_order_file: "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/patches/patch_order.txt"
-          check_interval: 60
-          max_checks: 60
-          debug: false
+      # - name: install_patches_all
+      #   function: install_patches_all
+      #   module: tasks.setup_appliances
+      #   description: "Initiate patch installation on ALL appliances in parallel (no monitoring)"
+      #   args:
+      #     reinstall_answer: "y"
+      #     patch_order_file: "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/patches/patch_order.txt"
+      #     check_interval: 60
+      #     max_checks: 60
+      #     debug: false
 
-      - name: monitor_patches_all
-        function: monitor_patches_all
-        module: tasks.setup_appliances
-        description: "Monitor patch installation on ALL appliances in parallel"
-        args:
-          patch_order_file: "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/patches/patch_order.txt"
-          appear_interval: 30
-          appear_max: 20
-          check_interval: 120
-          max_checks: 60
-          debug: false
+      # - name: monitor_patches_all
+      #   function: monitor_patches_all
+      #   module: tasks.setup_appliances
+      #   description: "Monitor patch installation on ALL appliances in parallel"
+      #   args:
+      #     patch_order_file: "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/patches/patch_order.txt"
+      #     appear_interval: 30
+      #     appear_max: 20
+      #     check_interval: 120
+      #     max_checks: 60
+      #     debug: false
       
       # - name: install_policy_on_collector
       #   function: install_policy_on_collector
