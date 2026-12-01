@@ -828,7 +828,7 @@ groups:
           retry_interval: 60
           max_retries: 15
           wait_seconds: 5400
-          debug: true
+          debug: false
 
       - name: create_uc_credential
         function: create_uc_credential_for_oracle_container
