@@ -204,13 +204,15 @@ def run_uc_and_setup_kafka_node(
     collector_appliance: str = "coll1",
     kafka_appliance: str = "kafka1",
     wait_seconds: int = None,
+    run_timeout: int = None,
+    status_timeout: int = None,
     debug: bool = False,
     **kwargs) -> bool:
     
     _header(logger, "RUN UC AND SETUP KAFKA NODE")
 
-    if wait_seconds is None:
-        logger.error("✗ wait_seconds not set in groups.yaml args")
+    if wait_seconds is None or run_timeout is None or status_timeout is None:
+        logger.error("✗ wait_seconds, run_timeout, and status_timeout must be set in groups.yaml args")
         return False
 
     appliance_loader = ApplianceConfigLoader(config_loader=config)
@@ -235,13 +237,13 @@ def run_uc_and_setup_kafka_node(
         logger.error(f"✗ Failed to connect to {collector_appliance}")
         return False
 
-    result = client.execute_command("grdapi run_universal_connector", timeout=120)
+    result = client.execute_command("grdapi run_universal_connector", timeout=run_timeout)
     if verbose:
         logger.info(f"Output: {result}")
     logger.info("✓ run_universal_connector executed")
-
+ 
     logger.info("➜ grdapi get_universal_connector_status")
-    status = client.execute_command("grdapi get_universal_connector_status", timeout=60)
+    status = client.execute_command("grdapi get_universal_connector_status", timeout=status_timeout)
     client.disconnect()
     if "Guardium Universal Connector is running" not in status:
         logger.error(f"✗ Unexpected UC status: {status}")
