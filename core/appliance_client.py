@@ -155,8 +155,8 @@ class ApplianceClient:
                 chunk = self.channel.recv(65535).decode(errors="replace")
                 buf += chunk
 
-                if self.debug:
-                    self._log.debug(f"Received chunk ({len(chunk)} bytes): {repr(chunk[:100])}")
+                # Always log received buffer chunks to INFO so user can see exactly what is on the terminal
+                self._log.info(f"[{self.host}] RECV: {repr(chunk)}")
 
                 if echo:
                     out = strip_ansi(chunk) if self.strip_ansi_flag else chunk
@@ -165,8 +165,7 @@ class ApplianceClient:
 
             buf_for_match = strip_ansi(buf) if self.strip_ansi_flag else buf
             if regex.search(buf_for_match):
-                if self.debug:
-                    self._log.debug(f"Regex matched! Buffer length: {len(buf)}")
+                self._log.info(f"[{self.host}] ✓ Regex matched!")
                 return buf
 
             if self.channel.closed:
@@ -204,6 +203,8 @@ class ApplianceClient:
             self.channel.recv(65535)
         
         # Send command
+        cmd_timeout = timeout if timeout is not None else self.timeout
+        self._log.info(f"[{self.host}] ➜ executing: {command} (timeout: {cmd_timeout}s)...")
         self.channel.send((command + "\r\n").encode())
         
         # Read until prompt with optional timeout
