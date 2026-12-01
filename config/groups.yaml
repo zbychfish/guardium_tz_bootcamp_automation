@@ -819,15 +819,15 @@ groups:
     deployed_with: []
     dependencies: [oracle_lab]
     stages:
-      - name: run_uc_and_setup_kafka_node
-        function: run_uc_and_setup_kafka_node
+      - name: setup_kafka_node
+        function: setup_kafka_node
         module: tasks.uc_labs
         description: "Setup kafka-node on kafka1"
         args:
           appliance_name: "kafka1"
+          retry_interval: 60
+          max_retries: 15
           wait_seconds: 5400
-          run_timeout: 300
-          status_timeout: 120
           debug: true
 
       - name: create_uc_credential

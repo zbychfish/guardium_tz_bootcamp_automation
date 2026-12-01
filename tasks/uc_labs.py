@@ -118,13 +118,22 @@ def install_filebeat_on_sauropod(
 def setup_kafka_node(
     config,
     logger,
-    appliance_name: str,
+    verbose: bool = False,
+    appliance_name: Optional[str] = None,
     user: Optional[str] = None,
     password: Optional[str] = None,
     prompt_regex: Optional[str] = None,
+    retry_interval: Optional[int] = None,
+    max_retries: Optional[int] = None,
+    wait_seconds: Optional[int] = None,
     debug: bool = False,
-    retry_interval: int = 60,
-    max_retries: int = 10) -> bool:
+    **kwargs) -> bool:
+
+    _header(logger, "SETUP KAFKA NODE")
+
+    if appliance_name is None or retry_interval is None or max_retries is None or wait_seconds is None:
+        logger.error("✗ appliance_name, retry_interval, max_retries, and wait_seconds must be set in groups.yaml args")
+        return False
 
     params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
     if not params:
@@ -159,6 +168,7 @@ def setup_kafka_node(
         logger.info(f"[{appliance_name}] ⌛ waiting online (max {max_retries * retry_interval}s)")
         start_time = time.time()
 
+        reboot_success = False
         for retry_count in range(1, max_retries + 1):
             time.sleep(retry_interval)
             try:
@@ -175,86 +185,28 @@ def setup_kafka_node(
                     test_client.disconnect()
                     if "Kafka" in verify_result:
                         logger.info(f"[{appliance_name}] ✓ unit type=Kafka-Node")
-                        return True
+                        reboot_success = True
+                        break
                     else:
                         logger.error(f"[{appliance_name}] ✗ unexpected unit type: {verify_result.strip()}")
                         return False
             except Exception:
                 pass
 
-        elapsed = int(time.time() - start_time)
-        logger.error(f"[{appliance_name}] ✗ timeout ({elapsed}s, {max_retries} attempts)")
-        return False
+        if not reboot_success:
+            elapsed = int(time.time() - start_time)
+            logger.error(f"[{appliance_name}] ✗ timeout waiting online ({elapsed}s, {max_retries} attempts)")
+            return False
+
+        logger.info(f"⌛ waiting {wait_seconds}s ({wait_seconds // 60} min) for services to stabilize...")
+        time.sleep(wait_seconds)
+        logger.info("✓ SETUP KAFKA NODE — completed")
+        return True
 
     except Exception as e:
         logger.error(f"[{appliance_name}] ✗ {e}")
         logger.error(traceback.format_exc())
         return False
-
-def run_uc_and_setup_kafka_node(
-    config,
-    logger,
-    verbose: bool = False,
-    appliance_name: str = None,
-    wait_seconds: int = None,
-    run_timeout: int = None,
-    status_timeout: int = None,
-    debug: bool = False,
-    **kwargs) -> bool:
-    
-    _header(logger, "RUN UC AND SETUP KAFKA NODE")
-
-    if appliance_name is None:
-        logger.error("✗ appliance_name must be set in groups.yaml args")
-        return False
-
-    if wait_seconds is None or run_timeout is None or status_timeout is None:
-        logger.error("✗ wait_seconds, run_timeout, and status_timeout must be set in groups.yaml args")
-        return False
-
-    appliance_loader = ApplianceConfigLoader(config_loader=config)
-    appliance_config = appliance_loader.get_appliance(appliance_name)
-    if not appliance_config:
-        logger.error(f"✗ Appliance '{appliance_name}' not found")
-        return False
-
-    host = appliance_config.get('ip')
-    appliance_type = appliance_config.get('type')
-    cli_pwd = config.get_custom_variable('cli_pwd')
-    if not cli_pwd:
-        logger.error("✗ cli_pwd not found in custom_variables")
-        return False
-
-    prompt = appliance_loader.get_default_prompt(appliance_type, configured=True) if appliance_type else r">"
-
-    logger.info(f"➜ grdapi run_universal_connector on {appliance_name}")
-    client = ApplianceClient(host=host, user="cli", password=cli_pwd, prompt_regex=prompt,
-                             initial_pattern=None, timeout=300, strip_ansi=True, debug=debug, logger=logger)
-    if not client.connect():
-        logger.error(f"✗ Failed to connect to {appliance_name}")
-        return False
-
-    result = client.execute_command("grdapi run_universal_connector", timeout=run_timeout)
-    if verbose:
-        logger.info(f"Output: {result}")
-    logger.info("✓ run_universal_connector executed")
- 
-    logger.info("➜ grdapi get_universal_connector_status")
-    status = client.execute_command("grdapi get_universal_connector_status", timeout=status_timeout)
-    client.disconnect()
-    if "Guardium Universal Connector is running" not in status:
-        logger.error(f"✗ Unexpected UC status: {status}")
-        return False
-    logger.info("✓ Guardium Universal Connector is running")
- 
-    logger.info(f"➜ setup_kafka_node on {appliance_name}")
-    if not setup_kafka_node(config=config, logger=logger, appliance_name=appliance_name, debug=debug):
-        return False
-
-    logger.info(f"⌛ waiting {wait_seconds}s ({wait_seconds // 60} min)...")
-    time.sleep(wait_seconds)
-    logger.info("✓ RUN UC AND SETUP KAFKA NODE — completed")
-    return True
 
 def register_kafka_cluster(
     config,
