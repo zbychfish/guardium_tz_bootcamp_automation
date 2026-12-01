@@ -78,6 +78,7 @@ class ApplianceClient:
             True if connection successful, False otherwise
         """
         try:
+            self._log.info(f"Connecting to SSH at {self.host}:{self.port} as user '{self.user}' (password length: {len(self.password) if self.password else 0})")
             self.client = paramiko.SSHClient()
             self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
             
@@ -111,13 +112,11 @@ class ApplianceClient:
             # Wait for prompt
             self._read_until_regex(self.prompt_re, echo=False)
             
-            if self.debug:
-                self._log.debug(f"Connected to {self.host}")
+            self._log.info(f"✓ Connected successfully to SSH at {self.host}")
             return True
 
         except Exception as e:
-            if self.debug:
-                self._log.debug(f"Connection failed: {e}")
+            self._log.error(f"✗ Connection to SSH at {self.host} failed: {e}")
             return False
     
     def _read_until_regex(

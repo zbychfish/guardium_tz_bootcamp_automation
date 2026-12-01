@@ -132,9 +132,6 @@ def setup_kafka_node(
 
     host = params['host']
     user = params['user']
-    pwd_len = len(params['password']) if params['password'] else 0
-
-    logger.info(f"[{appliance_name}] Connecting to SSH at {host} as user '{user}' (password length: {pwd_len}, prompt: '{params['prompt_regex']}')")
 
     try:
         client = ApplianceClient(
@@ -143,9 +140,7 @@ def setup_kafka_node(
             timeout=60, strip_ansi=True, debug=debug
         )
         if not client.connect():
-            logger.error(f"[{appliance_name}] ✗ failed to connect to {host} as {user}")
             return False
-        logger.info(f"[{appliance_name}] ✓ Connected successfully to SSH")
 
         logger.info(f"[{appliance_name}] ➜ store unit type kafka-node")
         try:
