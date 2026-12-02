@@ -543,7 +543,11 @@ class GuardiumRestAPI:
         headers = {'Authorization': f'Bearer {self.access_token}'}
         files = {'path': open(csv_path, 'rb')}
         if jar_file:
-            files['jarFile'] = open(jar_file, 'rb')
+            import os
+            fname = os.path.basename(jar_file)
+            if fname == 'ojdbc8.jar':
+                fname = 'ojdbc.jar'
+            files['jarFile'] = (fname, open(jar_file, 'rb'))
         data = {
             'updateMode': str(update_mode).lower(),
             'TestConnections': str(test_connections).lower(),
