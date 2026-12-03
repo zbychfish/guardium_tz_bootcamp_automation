@@ -541,13 +541,15 @@ class GuardiumRestAPI:
         test_connections: bool = True) -> dict:
         url = f'{self.base_url}/restAPI/importProfilesFromFile'
         headers = {'Authorization': f'Bearer {self.access_token}'}
-        files = {'path': open(csv_path, 'rb')}
+        import os
+        files = {
+            'path': (os.path.basename(csv_path), open(csv_path, 'rb'), 'application/octet-stream')
+        }
         if jar_file:
-            import os
             fname = os.path.basename(jar_file)
             if fname == 'ojdbc8.jar':
                 fname = 'ojdbc.jar'
-            files['jarFile'] = (fname, open(jar_file, 'rb'))
+            files['jarFile'] = (fname, open(jar_file, 'rb'), 'application/octet-stream')
         data = {
             'updateMode': str(update_mode).lower(),
             'TestConnections': str(test_connections).lower(),
