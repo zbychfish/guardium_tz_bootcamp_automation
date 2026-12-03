@@ -303,24 +303,24 @@ def import_uc_profile_oracle_container(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: str = "cm",
-    csv_path: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/oracle/oracle_21_container_sauropod.csv",
-    jar_file: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/oracle/ojdbc8.jar",
-    update_mode: bool = False,
-    test_connections: bool = True,
-    wait_seconds: int = None,
+    cm_appliance: Optional[str] = None,
+    csv_path: Optional[str] = None,
+    jar_file: Optional[str] = None,
+    update_mode: Optional[bool] = None,
+    test_connections: Optional[bool] = None,
+    wait_seconds: Optional[int] = None,
     debug: bool = True,
     **kwargs) -> bool:
 
     _header(logger, "IMPORT UC PROFILE")
 
+    if cm_appliance is None or csv_path is None or jar_file is None or update_mode is None or test_connections is None or wait_seconds is None:
+        logger.error("✗ cm_appliance, csv_path, jar_file, update_mode, test_connections, and wait_seconds must be set in groups.yaml args")
+        return False
+
     logger.info(f"  csv={csv_path}")
     logger.info(f"  jar={jar_file}")
     logger.info(f"  update_mode={update_mode} test_connections={test_connections}")
-
-    if wait_seconds is None:
-        logger.error("✗ wait_seconds not set in groups.yaml args")
-        return False
 
     pwd = config.get_custom_variable('pwd')
     if not pwd:
@@ -340,6 +340,13 @@ def import_uc_profile_oracle_container(
         )
         if debug:
             logger.info(f"  API response: {result}")
+
+        err_code = result.get('ErrorCode')
+        err_msg = result.get('ErrorMessage')
+        if err_code and err_code != '0':
+            logger.error(f"✗ API returned ErrorCode {err_code}: {err_msg}")
+            return False
+
         msg = result.get('Message', '')
         if 'no uploads found' in msg:
             logger.warning(f"⚠ attempt {attempt}/5: jar not yet available — retrying in 60s...")
