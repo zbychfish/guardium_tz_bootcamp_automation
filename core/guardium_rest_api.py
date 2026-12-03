@@ -539,7 +539,10 @@ class GuardiumRestAPI:
         jar_file: Optional[str] = None,
         update_mode: bool = False,
         test_connections: bool = True) -> dict:
-        url = f'{self.base_url}/restAPI/importProfilesFromFile'
+        # Pass updateMode and TestConnections directly in the URL query string to guarantee CM parses them correctly
+        url = (f'{self.base_url}/restAPI/importProfilesFromFile'
+               f'?updateMode={str(update_mode).lower()}'
+               f'&TestConnections={str(test_connections).lower()}')
         headers = {'Authorization': f'Bearer {self.access_token}'}
         import os
         files = {
@@ -550,11 +553,7 @@ class GuardiumRestAPI:
             if fname == 'ojdbc8.jar':
                 fname = 'ojdbc.jar'
             files['jarFile'] = (fname, open(jar_file, 'rb'), 'application/octet-stream')
-        data = {
-            'updateMode': str(update_mode).lower(),
-            'TestConnections': str(test_connections).lower(),
-        }
-        response = requests.post(url, files=files, data=data, headers=headers, verify=self.verify_ssl)
+        response = requests.post(url, files=files, headers=headers, verify=self.verify_ssl)
         if response.status_code >= 400:
             if self.logger:
                 self.logger.error(f"API error {response.status_code}: {response.text}")
