@@ -853,7 +853,7 @@ groups:
           cm_appliance: "cm"
           csv_path: "/opt/guardium_tz_bootcamp_automation/upload/source_files/oracle/oracle_21_container_sauropod.csv"
           jar_file: "/opt/guardium_tz_bootcamp_automation/upload/source_files/oracle/ojdbc8.jar"
-          update_mode: true
+          update_mode: false
           test_connections: false
           wait_seconds: 30
           debug: true
