@@ -550,8 +550,6 @@ class GuardiumRestAPI:
         }
         if jar_file:
             fname = os.path.basename(jar_file)
-            if fname == 'ojdbc8.jar':
-                fname = 'ojdbc.jar'
             files['jarFile'] = (fname, open(jar_file, 'rb'), 'application/octet-stream')
         response = requests.post(url, files=files, headers=headers, verify=self.verify_ssl)
         if response.status_code >= 400:
