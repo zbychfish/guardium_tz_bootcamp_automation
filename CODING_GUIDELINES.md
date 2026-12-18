@@ -18,6 +18,7 @@
 3. **Pass `verbose` parameter** through entire call chain
 4. **One task per file** - clear separation of concerns
 5. **Export core functions** in `core/__init__.py`
+6. **Eliminate default values in task functions** - environment-specific values (paths, ports, usernames, hosts, URLs, names) come from `config/groups.yaml` `args` as required keyword-only parameters
 
 ## 📁 File Structure
 
@@ -99,6 +100,29 @@ def my_task(logger, verbose: bool = True):
     return result
 ```
 
+## ⚙️ Default Values
+
+```python
+# ❌ BAD - environment-specific default hidden in code
+def copy_files(config, logger, verbose=True, dest_dir: str = r'C:\bootcamp', source_dirs: list = None, **kwargs):
+    pass
+
+# ✅ GOOD - required keyword-only, value supplied by groups.yaml args
+def copy_files(config, logger, verbose=True, *, dest_dir: str, source_dirs: list, **kwargs):
+    pass
+```
+
+```yaml
+# config/groups.yaml
+args:
+  dest_dir: 'C:\bootcamp'
+  source_dirs: ["/opt/.../agents/gim"]
+```
+
+- Missing argument fails fast with `TypeError`
+- Defaults are acceptable only for behavior flags (`debug`, `use_private_ip`, `configure_sshd`)
+- New task parameters: add the value to `groups.yaml` in the same change
+
 ## 📊 Logging
 
 ```python
@@ -159,6 +183,7 @@ Before committing:
 - ☐ Exported in `core/__init__.py`?
 - ☐ No code duplication?
 - ☐ `verbose` parameter passed?
+- ☐ No environment-specific defaults - values in `groups.yaml`?
 - ☐ One task per file?
 - ☐ Imports from `core`?
 
