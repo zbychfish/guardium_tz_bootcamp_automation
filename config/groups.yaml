@@ -104,24 +104,30 @@ groups:
             - "/opt/guardium_tz_bootcamp_automation/upload/source_files/windows/software"
           debug: false
 
-      # - name: install_edge_on_ceratops
-      #   function: install_edge_on_ceratops
-      #   module: tasks.setup_hosts
-      #   description: "Install Microsoft Edge Enterprise (silent, /qn /norestart) on ceratops via SSH as itzuser"
-      #   args:
-      #     ceratops_machine: "ceratops"
-      #     ssh_username: "itzuser"
-      #     msi_path: 'C:\bootcamp\software\MicrosoftEdgeEnterpriseX64.msi'
-      #     debug: false
+      - name: install_edge_browser_on_ceratops
+        function: install_edge_browser_on_ceratops
+        module: tasks.setup_hosts
+        description: "Install Microsoft Edge Enterprise (silent, /qn /norestart) on ceratops via SSH as itzuser"
+        args:
+          ceratops_machine: "ceratops"
+          ssh_username: "itzuser"
+          msi_path: 'C:\bootcamp\software\MicrosoftEdgeEnterpriseX64.msi'
+          debug: false
 
-      # - name: create_bookmarks_on_ceratops
-      #   function: create_bookmarks_on_ceratops
-      #   module: tasks.setup_hosts
-      #   description: "Create Edge managed bookmarks via registry and kill msedge process on ceratops"
-      #   args:
-      #     ceratops_machine: "ceratops"
-      #     ssh_username: "itzuser"
-      #     debug: false
+      - name: create_bookmarks_on_ceratops
+        function: create_bookmarks_on_ceratops
+        module: tasks.setup_hosts
+        description: "Create Edge managed bookmarks via registry and kill msedge process on ceratops"
+        args:
+          ceratops_machine: "ceratops"
+          ssh_username: "itzuser"
+          bookmarks:
+            - toplevel_name: "Guardium"
+            - name: "cm (guardium)"
+              url: "https://cm.demo.guardium:8443"
+            - name: "coll1 (guardium)"
+              url: "https://coll1.demo.guardium:8443"
+          debug: false
 
       # - name: configure_hosts_on_ceratops
       #   function: configure_hosts_on_ceratops

@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent / "tasks"))
 from core.state_manager import StateManager
 from core.config_loader import ConfigLoader
 from core.group_manager import GroupManager
-from core.logger import setup_logger
+from core.logger import setup_logger, clean_log_dir
 
 
 class AutomationOrchestrator:
@@ -32,7 +32,8 @@ class AutomationOrchestrator:
                  state_file: str = "state.json",
                  machines_info_file: str = "/root/machines_info.json",
                  verbose: bool = False,
-                 skip_deps: bool = False):
+                 skip_deps: bool = False,
+                 log_to_file: bool = True):
         """
         Initialize the orchestrator.
         
@@ -44,7 +45,7 @@ class AutomationOrchestrator:
             verbose: Enable verbose logging
             skip_deps: Skip dependency checks (default: False)
         """
-        self.logger = setup_logger("AutomationOrchestrator")
+        self.logger = setup_logger("AutomationOrchestrator", to_file=log_to_file)
         self.config = ConfigLoader(config_file, machines_info_file)
         self.group_manager = GroupManager(Path(groups_file))
         self.state = StateManager(state_file)
@@ -504,6 +505,10 @@ def main():
     )
     
     args = parser.parse_args()
+
+    log_to_file = bool(args.stage or args.groups)
+    if log_to_file:
+        clean_log_dir()
     
     # Initialize orchestrator
     try:
@@ -513,7 +518,8 @@ def main():
             state_file=args.state,
             machines_info_file=args.machines_info,
             verbose=args.verbose,
-            skip_deps=args.skip_deps
+            skip_deps=args.skip_deps,
+            log_to_file=log_to_file
         )
     except Exception as e:
         print(f"Failed to initialize orchestrator: {e}")

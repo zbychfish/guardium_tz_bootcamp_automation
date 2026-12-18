@@ -15,6 +15,7 @@ from .group_manager import GroupManager      # Manage logical groups of stages
 # Logging
 from .logger import setup_logger             # Configure logging for a module
 from .logger import get_logger               # Get logger instance for a module
+from .logger import clean_log_dir            # Remove all files from the logs directory
 
 # Appliance Operations
 from .appliance_operations import setup_appnode  # Setup app-node on appliance
@@ -55,6 +56,7 @@ __all__ = [
     'GroupManager',
     'setup_logger',
     'get_logger',
+    'clean_log_dir',
     'SSHClient',
     'WindowsClient',
     'setup_appnode',

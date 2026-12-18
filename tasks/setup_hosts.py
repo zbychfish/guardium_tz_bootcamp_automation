@@ -9,6 +9,7 @@ Sets root password
 
 import sys
 import os
+import json
 import subprocess
 import tempfile
 from contextlib import contextmanager
@@ -21,26 +22,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "core"))
 from core.ssh_client import SSHClient
 from core.logger import setup_logger
 from core import modify_config_file, get_wallet_secret
-
-
-@contextmanager
-def _tmp_ssh_key(ssh_private_key: str, logger):
-    if not ssh_private_key:
-        logger.info("  No SSH key in custom_variables — using agent/default keys")
-        yield None
-        return
-    tmp_fd, tmp_path = tempfile.mkstemp(prefix="itz_key_", suffix=".pem")
-    try:
-        os.write(tmp_fd, ssh_private_key.encode())
-    finally:
-        os.close(tmp_fd)
-    os.chmod(tmp_path, 0o600)
-    logger.info("  Using SSH key from custom_variables")
-    try:
-        yield tmp_path
-    finally:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
 
 
 def _header(logger, title: str):
@@ -56,17 +37,15 @@ def _ceratops_ssh(config, logger, ceratops_machine: str = "ceratops", ssh_userna
         logger.error(f"✗ IP not found for machine: {ceratops_machine}")
         yield None
         return
-    ssh_private_key = config.get_custom_variable('ssh_private_key')
-    with _tmp_ssh_key(ssh_private_key, logger) as key_file:
-        ssh = SSHClient(host=ceratops_ip, username=ssh_username, key_file=key_file, port=2223, timeout=30)
-        if not ssh.connect():
-            logger.error(f"✗ Failed to connect to {ceratops_machine} ({ceratops_ip}) as {ssh_username}")
-            yield None
-            return
-        try:
-            yield ssh
-        finally:
-            ssh.disconnect()
+    ssh = SSHClient(host=ceratops_ip, username=ssh_username, port=2223, timeout=30)
+    if not ssh.connect():
+        logger.error(f"✗ Failed to connect to {ceratops_machine} ({ceratops_ip}) as {ssh_username}")
+        yield None
+        return
+    try:
+        yield ssh
+    finally:
+        ssh.disconnect()
 
 
 def generate_hosts_content(machines: Dict[str, Dict[str, Any]]) -> str:
@@ -698,7 +677,6 @@ def copy_files_to_ceratops(config, logger, verbose=True,
     _header(logger, "COPY AGENT FILES TO CERATOPS")
 
     ceratops_ip = config.get_machine_ip(ceratops_machine, use_private=True)
-    ssh_private_key = config.get_custom_variable('ssh_private_key')
 
     try:
         with _ceratops_ssh(config, logger, ceratops_machine, ssh_username) as ssh:
@@ -719,19 +697,15 @@ def copy_files_to_ceratops(config, logger, verbose=True,
 
         # ── SCP each source_dir to ceratops (outside SSH session) ────────────────
         scp_base = ["scp", "-r", "-P", "2223", "-o", "StrictHostKeyChecking=no", "-o", "BatchMode=yes"]
-        with _tmp_ssh_key(ssh_private_key, logger) as key_file:
-            if key_file:
-                scp_base += ["-i", key_file]
-            for src in source_dirs:
-                dir_name = os.path.basename(src.rstrip("/"))
-                remote_dest = f"{ssh_username}@{ceratops_ip}:{dest_dir}\\{dir_name}"
-                cmd = scp_base + [src, remote_dest]
-                logger.info(f"  ➜ scp {src} → {remote_dest}")
-                proc = subprocess.run(cmd, capture_output=True, text=True)
-                if proc.returncode != 0:
-                    logger.error(f"✗ scp failed (rc={proc.returncode}): {proc.stderr.strip()}")
-                    return False
-                logger.info(f"  ✓ Copied {dir_name}")
+        for src in source_dirs:
+            dir_name = os.path.basename(src.rstrip("/"))
+            remote_dest = f"{ssh_username}@{ceratops_ip}:{dest_dir}\\{dir_name}"
+            logger.info(f"  ➜ scp {src} → {remote_dest}")
+            proc = subprocess.run(scp_base + [src, remote_dest], capture_output=True, text=True)
+            if proc.returncode != 0:
+                logger.error(f"✗ scp failed (rc={proc.returncode}): {proc.stderr.strip()}")
+                return False
+            logger.info(f"  ✓ Copied {dir_name}")
 
         logger.info(f"✓ Agent files copied to {ceratops_machine}:{dest_dir}")
         return True
@@ -796,13 +770,15 @@ def configure_hosts_on_ceratops(config, logger, verbose=True,
 def create_bookmarks_on_ceratops(config, logger, verbose=True,
                                   ceratops_machine: str = "ceratops",
                                   ssh_username: str = "itzuser",
+                                  *, bookmarks: list,
                                   debug: bool = False, **kwargs) -> bool:
     _header(logger, "CREATE EDGE BOOKMARKS ON CERATOPS (WINDOWS REGISTRY)")
 
+    bookmarks_json = json.dumps(bookmarks, separators=(',', ':')).replace("'", "''")
     ps_script = (
         'New-Item -Path "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge" -Force | Out-Null\n'
         '\n'
-        '$json = \'[{"toplevel_name":"Guardium"},{"name":"cm (guardium)","url":"https://cm.demo.guardium:8443"},{"name":"coll1 (guardium)","url":"https://coll1.demo.guardium:8443"}]\'\n'
+        f"$json = '{bookmarks_json}'\n"
         '\n'
         'Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge" -Name "ManagedFavorites" -Type String -Value $json\n'
         '\n'
@@ -915,11 +891,11 @@ def configure_timezone_on_ceratops(config, logger, verbose=True,
         return False
 
 
-def install_edge_on_ceratops(config, logger, verbose=True,
-                              ceratops_machine: str = "ceratops",
-                              ssh_username: str = "itzuser",
-                              msi_path: str = r'C:\bootcamp\software\MicrosoftEdgeEnterpriseX64.msi',
-                              debug: bool = False, **kwargs) -> bool:
+def install_edge_browser_on_ceratops(config, logger, verbose=True,
+                                  ceratops_machine: str = "ceratops",
+                                  ssh_username: str = "itzuser",
+                                  *, msi_path: str,
+                                  debug: bool = False, **kwargs) -> bool:
     _header(logger, "INSTALL EDGE ON CERATOPS (WINDOWS)")
 
     try:

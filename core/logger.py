@@ -6,17 +6,27 @@ Provides centralized logging configuration for the automation framework
 """
 
 import logging
+import shutil
 import sys
 from pathlib import Path
 from datetime import datetime
 from typing import Optional
 
 
+def clean_log_dir(log_dir: str = "logs") -> None:
+    log_path = Path(log_dir)
+    if not log_path.is_dir():
+        return
+    for item in log_path.iterdir():
+        shutil.rmtree(item, ignore_errors=True) if item.is_dir() else item.unlink(missing_ok=True)
+
+
 def setup_logger(
     name: str,
     log_file: Optional[str] = None,
     level: int = logging.INFO,
-    log_dir: str = "logs"
+    log_dir: str = "logs",
+    to_file: bool = True
 ) -> logging.Logger:
     """
     Set up and configure a logger instance.
@@ -49,6 +59,9 @@ def setup_logger(
     console_handler.setFormatter(logging.Formatter(fmt='%(levelname)s - %(message)s'))
     logger.addHandler(console_handler)
     
+    if not to_file:
+        return logger
+
     # File handler (if log directory exists or can be created)
     try:
         log_path = Path(log_dir)
