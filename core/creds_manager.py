@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from typing import List, Optional
 
+WALLET_FILE = "/opt/guardium_tz_bootcamp_automation/upload/source_files/tools/gdp-learning.kdbx"
+
 
 def list_titles(db_path: str, db_password: str, keyfile: Optional[str] = None) -> List[str]:
     from pykeepass import PyKeePass
@@ -15,5 +17,12 @@ def get_secret(db_path: str, db_password: str, entry_name: str, keyfile: Optiona
     if entry is None:
         raise KeyError(f"Credential '{entry_name}' not found in {db_path}")
     return entry.password
+
+
+def get_wallet_secret(config, entry_name: str, wallet_file: str = WALLET_FILE) -> str:
+    kek = config.get_custom_variable('kek')
+    if not kek:
+        raise ValueError("kek not found in custom_variables")
+    return get_secret(wallet_file, kek, entry_name)
 
 # Made with Bob

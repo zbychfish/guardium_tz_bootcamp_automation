@@ -16,7 +16,7 @@ groups:
         args:
           cos_prefix: "V15"
           debug: false
-          
+
       - name: check_wallet_access
         function: check_wallet_access
         module: tasks.check_wallet_access
@@ -24,13 +24,12 @@ groups:
         args:
           debug: false
 
-
-      # - name: setup_hosts_local
-      #   function: setup_hosts_locally
-      #   module: tasks.setup_hosts
-      #   description: "Configure /etc/hosts, SSHD, and root password on raptor (local)"
-      #   args:
-      #     debug: false
+      - name: setup_hosts_local
+        function: setup_hosts_locally
+        module: tasks.setup_hosts
+        description: "Configure /etc/hosts, SSHD, and root password on raptor (local)"
+        args:
+          debug: false
 
       # - name: setup_hosts_remote
       #   function: setup_hosts_on_remote_machine

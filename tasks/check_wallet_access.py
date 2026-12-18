@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-from core.creds_manager import get_secret, list_titles
-
-WALLET_FILE = "/opt/guardium_tz_bootcamp_automation/upload/source_files/tools/gdp-learning.kdbx"
+from core.creds_manager import get_secret, list_titles, WALLET_FILE
 
 
 def check_wallet_access(config, logger, verbose=True, wallet_file=WALLET_FILE, entry_name="cloudsupport_pwd", **kwargs) -> bool:

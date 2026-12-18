@@ -525,9 +525,16 @@ def setup_hosts_locally(config, logger, verbose: bool = True,
                         machine_name: str = "raptor",
                         configure_sshd: bool = True,
                         **kwargs) -> bool:
+    from core.creds_manager import get_wallet_secret
+
     all_machines = config.get_machines()
-    root_password = config.get_custom_variable('pwd')
     timezone = config.get_custom_variable('timezone')
+
+    try:
+        root_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
+        return False
 
     hostname = f"{machine_name}.demo.guardium"
     logger.info(f"Setting hostname to {hostname}")
