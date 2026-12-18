@@ -69,14 +69,16 @@ groups:
         args:
           retry_count: 3
           retry_interval: 60
+          ssh_port: 2223
+          ssh_username: "root"
           debug: false
 
-      # - name: RDP_relay_setup
-      #   function: RDP_relay_setup
-      #   module: tasks.setup_hosts
-      #   description: "Create /etc/systemd/system/socat-RDP.service forwarding 8443 -> ceratops:51124, daemon-reload"
-      #   args:
-      #     debug: false
+      - name: RDP_relay_setup
+        function: RDP_relay_setup
+        module: tasks.setup_hosts
+        description: "Create /etc/systemd/system/socat-RDP.service forwarding 8443 -> ceratops:51124, daemon-reload"
+        args:
+          debug: false
 
       # - name: create_demo_user_on_ceratops
       #   function: create_demo_user_on_ceratops

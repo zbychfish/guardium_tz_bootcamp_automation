@@ -32,7 +32,7 @@ def update_system_packages_on_raptor(config: ConfigLoader, logger, verbose: bool
     return True
 
 
-def prepare_upload_content(config: ConfigLoader, logger, verbose: bool = True, cos_prefix: str = "master", *, repo_url: str, **kwargs) -> bool:
+def prepare_upload_content(config: ConfigLoader, logger, verbose: bool = True, *, cos_prefix: str, repo_url: str, **kwargs) -> bool:
     logger.info("Creating upload directory")
     if not execute_commands(["mkdir -p /opt/guardium_tz_bootcamp_automation/upload"], logger):
         logger.error("✗ Failed to create upload directory")
@@ -198,6 +198,7 @@ def configure_swap_on_raptor(config: ConfigLoader, logger, verbose: bool = True,
 
 def install_packages_on_sauropod(config: ConfigLoader, logger, verbose: bool = True,
                                  retry_count: int = None, retry_interval: int = None,
+                                 *, ssh_port: int, ssh_username: str,
                                  **kwargs) -> bool:
     logger.info("Installing kernel-devel, Java 11 and podman on sauropod")
 
@@ -205,10 +206,6 @@ def install_packages_on_sauropod(config: ConfigLoader, logger, verbose: bool = T
     if not sauropod_ip:
         logger.warning("sauropod not found in configuration — skipping")
         return True
-
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
 
     logger.info(f"  Connecting to sauropod ({sauropod_ip}:{ssh_port}) as {ssh_username}")
     ssh = SSHClient(host=sauropod_ip, port=ssh_port, username=ssh_username, timeout=60)
