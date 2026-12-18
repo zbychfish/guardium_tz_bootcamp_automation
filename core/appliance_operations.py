@@ -14,6 +14,7 @@ from typing import Optional, List, Callable, Dict, Any, Tuple
 import concurrent.futures
 from .appliance_client import ApplianceClient
 from .appliance_config_loader import ApplianceConfigLoader
+from .creds_manager import get_wallet_secret
 
 def _header(logger, title: str) -> None:
     logger.info("=" * 60)
@@ -111,12 +112,13 @@ def _get_appliance_connection_params(
         logger.error(f"No user configured for appliance '{appliance_name}' (type: {appliance_type})")
         return None
     
-    # Get password from custom_variables if not provided
+    # Get password from wallet if not provided
     if not password:
-        password = config.get_custom_variable('cli_pwd')
-    if not password:
-        logger.error("Password not provided and cli_pwd not found in custom_variables")
-        return None
+        try:
+            password = get_wallet_secret(config, 'cli_pwd')
+        except Exception as e:
+            logger.error(f"✗ Failed to get 'cli_pwd' from wallet: {type(e).__name__}: {e}")
+            return None
     
     # Get prompt regex from config if not provided
     if not prompt_regex and appliance_type:
@@ -845,17 +847,14 @@ def reset_cli_password(
         logger.error(f"[{appliance_name}] no IP address configured")
         return False
 
-    if not cloudsupport_password:
-        cloudsupport_password = config.get_custom_variable('cloudsupport_pwd')
+    try:
         if not cloudsupport_password:
-            logger.error("cloudsupport_pwd not found in custom_variables")
-            return False
-
-    if not cli_password:
-        cli_password = config.get_custom_variable('cli_pwd')
+            cloudsupport_password = get_wallet_secret(config, 'cloudsupport_pwd')
         if not cli_password:
-            logger.error("cli_pwd not found in custom_variables")
-            return False
+            cli_password = get_wallet_secret(config, 'cli_pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get password from wallet: {type(e).__name__}: {e}")
+        return False
 
     try:
         logger.info(f"➜ SSH {host} as cloudsupport")
@@ -1977,10 +1976,11 @@ def accept_license_agreement(
         return False
 
     if not cloudsupport_password:
-        cloudsupport_password = config.get_custom_variable('cloudsupport_pwd')
-    if not cloudsupport_password:
-        logger.error("cloudsupport_pwd not found in custom_variables")
-        return False
+        try:
+            cloudsupport_password = get_wallet_secret(config, 'cloudsupport_pwd')
+        except Exception as e:
+            logger.error(f"✗ Failed to get 'cloudsupport_pwd' from wallet: {type(e).__name__}: {e}")
+            return False
 
     flag_file = "/opt/IBM/Guardium/etc/gflags/guard_license_agreement_accepted"
     cmds = [
