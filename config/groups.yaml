@@ -9,160 +9,160 @@ groups:
     deployed_with: [initial]
     dependencies: []  # No dependencies - this is the first group
     stages:
-      - name: setup_hosts_local
-        function: setup_hosts_locally
-        module: tasks.setup_hosts
-        description: "Configure /etc/hosts, SSHD, and root password on raptor (local)"
-        args:
-          debug: false
+      # - name: setup_hosts_local
+      #   function: setup_hosts_locally
+      #   module: tasks.setup_hosts
+      #   description: "Configure /etc/hosts, SSHD, and root password on raptor (local)"
+      #   args:
+      #     debug: false
 
-      - name: setup_hosts_remote
-        function: setup_hosts_on_remote_machine
-        module: tasks.setup_hosts
-        description: "Configure /etc/hosts, SSHD, and root password on all remote machines"
-        args:
-          debug: false
+      # - name: setup_hosts_remote
+      #   function: setup_hosts_on_remote_machine
+      #   module: tasks.setup_hosts
+      #   description: "Configure /etc/hosts, SSHD, and root password on all remote machines"
+      #   args:
+      #     debug: false
         
-      - name: update_system_packages
-        function: update_system_packages
-        module: tasks.preparation_for_services_deployment
-        description: "Update system packages on raptor (excluding kernel)"
-        args:
-          debug: false
+      # - name: update_system_packages
+      #   function: update_system_packages
+      #   module: tasks.preparation_for_services_deployment
+      #   description: "Update system packages on raptor (excluding kernel)"
+      #   args:
+      #     debug: false
 
-      - name: prepare_upload_content
-        function: prepare_upload_content
-        module: tasks.preparation_for_services_deployment
-        description: "Create upload directory, download source_files from IBM COS, clone guardium_notes_dbtraffic"
-        args:
-          cos_prefix: "V15"
-          debug: false
+      # - name: prepare_upload_content
+      #   function: prepare_upload_content
+      #   module: tasks.preparation_for_services_deployment
+      #   description: "Create upload directory, download source_files from IBM COS, clone guardium_notes_dbtraffic"
+      #   args:
+      #     cos_prefix: "V15"
+      #     debug: false
 
-      - name: configure_dbtraffic
-        function: configure_dbtraffic
-        module: tasks.preparation_for_services_deployment
-        description: "Configure guardium_notes_dbtraffic (yaml configs, venv, deps) on raptor"
-        args:
-          debug: false
+      # - name: configure_dbtraffic
+      #   function: configure_dbtraffic
+      #   module: tasks.preparation_for_services_deployment
+      #   description: "Configure guardium_notes_dbtraffic (yaml configs, venv, deps) on raptor"
+      #   args:
+      #     debug: false
 
-      - name: configure_swap
-        function: configure_swap
-        module: tasks.preparation_for_services_deployment
-        description: "Configure 8G swap file on raptor"
-        args:
-          debug: false
+      # - name: configure_swap
+      #   function: configure_swap
+      #   module: tasks.preparation_for_services_deployment
+      #   description: "Configure 8G swap file on raptor"
+      #   args:
+      #     debug: false
 
-      - name: install_packages_on_sauropod
-        function: install_packages_on_sauropod
-        module: tasks.preparation_for_services_deployment
-        description: "Install kernel-devel, Java 11 and podman on sauropod via SSH"
-        args:
-          retry_count: 3
-          retry_interval: 60
-          debug: false
+      # - name: install_packages_on_sauropod
+      #   function: install_packages_on_sauropod
+      #   module: tasks.preparation_for_services_deployment
+      #   description: "Install kernel-devel, Java 11 and podman on sauropod via SSH"
+      #   args:
+      #     retry_count: 3
+      #     retry_interval: 60
+      #     debug: false
 
-      - name: RDP_relay_setup
-        function: RDP_relay_setup
-        module: tasks.setup_hosts
-        description: "Create /etc/systemd/system/socat-RDP.service forwarding 8443 -> ceratops:51124, daemon-reload"
-        args:
-          debug: false
+      # - name: RDP_relay_setup
+      #   function: RDP_relay_setup
+      #   module: tasks.setup_hosts
+      #   description: "Create /etc/systemd/system/socat-RDP.service forwarding 8443 -> ceratops:51124, daemon-reload"
+      #   args:
+      #     debug: false
 
-      - name: create_demo_user_on_ceratops
-        function: create_demo_user_on_ceratops
-        module: tasks.setup_hosts
-        description: "Create 'demo' user on ceratops (Windows) via SSH as itzuser, add to Administrators"
-        args:
-          ceratops_machine: "ceratops"
-          ssh_username: "itzuser"
-          demo_username: "demo"
-          debug: false
+      # - name: create_demo_user_on_ceratops
+      #   function: create_demo_user_on_ceratops
+      #   module: tasks.setup_hosts
+      #   description: "Create 'demo' user on ceratops (Windows) via SSH as itzuser, add to Administrators"
+      #   args:
+      #     ceratops_machine: "ceratops"
+      #     ssh_username: "itzuser"
+      #     demo_username: "demo"
+      #     debug: false
 
-      - name: copy_files_to_ceratops
-        function: copy_files_to_ceratops
-        module: tasks.setup_hosts
-        description: "Create bootcamp desktop dir and SCP gim + shell agent dirs from raptor to ceratops"
-        args:
-          ceratops_machine: "ceratops"
-          ssh_username: "itzuser"
-          dest_dir: 'C:\bootcamp'
-          source_dirs:
-            - "/opt/guardium_tz_bootcamp_automation/upload/source_files/agents/gim"
-            - "/opt/guardium_tz_bootcamp_automation/upload/source_files/agents/zip"
-            - "/opt/guardium_tz_bootcamp_automation/upload/source_files/windows/software"
-          debug: false
+      # - name: copy_files_to_ceratops
+      #   function: copy_files_to_ceratops
+      #   module: tasks.setup_hosts
+      #   description: "Create bootcamp desktop dir and SCP gim + shell agent dirs from raptor to ceratops"
+      #   args:
+      #     ceratops_machine: "ceratops"
+      #     ssh_username: "itzuser"
+      #     dest_dir: 'C:\bootcamp'
+      #     source_dirs:
+      #       - "/opt/guardium_tz_bootcamp_automation/upload/source_files/agents/gim"
+      #       - "/opt/guardium_tz_bootcamp_automation/upload/source_files/agents/zip"
+      #       - "/opt/guardium_tz_bootcamp_automation/upload/source_files/windows/software"
+      #     debug: false
 
-      - name: install_edge_on_ceratops
-        function: install_edge_on_ceratops
-        module: tasks.setup_hosts
-        description: "Install Microsoft Edge Enterprise (silent, /qn /norestart) on ceratops via SSH as itzuser"
-        args:
-          ceratops_machine: "ceratops"
-          ssh_username: "itzuser"
-          msi_path: 'C:\bootcamp\software\MicrosoftEdgeEnterpriseX64.msi'
-          debug: false
+      # - name: install_edge_on_ceratops
+      #   function: install_edge_on_ceratops
+      #   module: tasks.setup_hosts
+      #   description: "Install Microsoft Edge Enterprise (silent, /qn /norestart) on ceratops via SSH as itzuser"
+      #   args:
+      #     ceratops_machine: "ceratops"
+      #     ssh_username: "itzuser"
+      #     msi_path: 'C:\bootcamp\software\MicrosoftEdgeEnterpriseX64.msi'
+      #     debug: false
 
-      - name: create_bookmarks_on_ceratops
-        function: create_bookmarks_on_ceratops
-        module: tasks.setup_hosts
-        description: "Create Edge managed bookmarks via registry and kill msedge process on ceratops"
-        args:
-          ceratops_machine: "ceratops"
-          ssh_username: "itzuser"
-          debug: false
+      # - name: create_bookmarks_on_ceratops
+      #   function: create_bookmarks_on_ceratops
+      #   module: tasks.setup_hosts
+      #   description: "Create Edge managed bookmarks via registry and kill msedge process on ceratops"
+      #   args:
+      #     ceratops_machine: "ceratops"
+      #     ssh_username: "itzuser"
+      #     debug: false
 
-      - name: configure_hosts_on_ceratops
-        function: configure_hosts_on_ceratops
-        module: tasks.setup_hosts
-        description: "Append all environment machines to C:\\Windows\\System32\\drivers\\etc\\hosts on ceratops via SSH"
-        args:
-          ceratops_machine: "ceratops"
-          ssh_username: "itzuser"
-          debug: false
+      # - name: configure_hosts_on_ceratops
+      #   function: configure_hosts_on_ceratops
+      #   module: tasks.setup_hosts
+      #   description: "Append all environment machines to C:\\Windows\\System32\\drivers\\etc\\hosts on ceratops via SSH"
+      #   args:
+      #     ceratops_machine: "ceratops"
+      #     ssh_username: "itzuser"
+      #     debug: false
 
-      - name: configure_timezone_on_ceratops
-        function: configure_timezone_on_ceratops
-        module: tasks.setup_hosts
-        description: "Set timezone on ceratops via SSH (tzutil /s) and verify"
-        args:
-          ceratops_machine: "ceratops"
-          ssh_username: "itzuser"
-          debug: false
+      # - name: configure_timezone_on_ceratops
+      #   function: configure_timezone_on_ceratops
+      #   module: tasks.setup_hosts
+      #   description: "Set timezone on ceratops via SSH (tzutil /s) and verify"
+      #   args:
+      #     ceratops_machine: "ceratops"
+      #     ssh_username: "itzuser"
+      #     debug: false
 
-      - name: configure_mssql_on_ceratops
-        function: configure_mssql_on_ceratops
-        module: tasks.setup_hosts
-        description: "Enable SA login and set SA password on MSSQLSERVER on ceratops (only if MSSQLSERVER is Running)"
-        args:
-          ceratops_machine: "ceratops"
-          ssh_username: "itzuser"
-          debug: false
+      # - name: configure_mssql_on_ceratops
+      #   function: configure_mssql_on_ceratops
+      #   module: tasks.setup_hosts
+      #   description: "Enable SA login and set SA password on MSSQLSERVER on ceratops (only if MSSQLSERVER is Running)"
+      #   args:
+      #     ceratops_machine: "ceratops"
+      #     ssh_username: "itzuser"
+      #     debug: false
 
-      - name: restore_adventureworks_on_ceratops
-        function: restore_adventureworks_on_ceratops
-        module: tasks.setup_hosts
-        description: "Restore AdventureWorks2019.bak to MSSQL on ceratops via sqlcmd"
-        args:
-          ceratops_machine: "ceratops"
-          ssh_username: "itzuser"
-          bak_file: 'c:\bootcamp\software\AdventureWorks2019.bak'
-          debug: false
+      # - name: restore_adventureworks_on_ceratops
+      #   function: restore_adventureworks_on_ceratops
+      #   module: tasks.setup_hosts
+      #   description: "Restore AdventureWorks2019.bak to MSSQL on ceratops via sqlcmd"
+      #   args:
+      #     ceratops_machine: "ceratops"
+      #     ssh_username: "itzuser"
+      #     bak_file: 'c:\bootcamp\software\AdventureWorks2019.bak'
+      #     debug: false
 
-      - name: setup_fam_files_on_raptor
-        function: setup_fam_files_on_raptor
-        module: tasks.setup_hosts
-        description: "Create /FAM/{Protected,Controlled} on raptor, copy FAM files, chmod -R 2777 /FAM"
-        args:
-          debug: false
+      # - name: setup_fam_files_on_raptor
+      #   function: setup_fam_files_on_raptor
+      #   module: tasks.setup_hosts
+      #   description: "Create /FAM/{Protected,Controlled} on raptor, copy FAM files, chmod -R 2777 /FAM"
+      #   args:
+      #     debug: false
 
-      - name: setup_fam_files_on_ceratops
-        function: setup_fam_files_on_ceratops
-        module: tasks.setup_hosts
-        description: "Create users tom/jerry, C:\\FAMGUARD\\{Privileged,Controlled}, upload FAM files, icacls Everyone on ceratops"
-        args:
-          ceratops_machine: "ceratops"
-          ssh_username: "itzuser"
-          debug: false
+      # - name: setup_fam_files_on_ceratops
+      #   function: setup_fam_files_on_ceratops
+      #   module: tasks.setup_hosts
+      #   description: "Create users tom/jerry, C:\\FAMGUARD\\{Privileged,Controlled}, upload FAM files, icacls Everyone on ceratops"
+      #   args:
+      #     ceratops_machine: "ceratops"
+      #     ssh_username: "itzuser"
+      #     debug: false
 
   database_preparations:
     name: "Standard databases installation"
