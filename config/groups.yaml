@@ -62,14 +62,14 @@ groups:
         args:
           debug: false
 
-      # - name: install_packages_on_sauropod
-      #   function: install_packages_on_sauropod
-      #   module: tasks.preparation_for_services_deployment
-      #   description: "Install kernel-devel, Java 11 and podman on sauropod via SSH"
-      #   args:
-      #     retry_count: 3
-      #     retry_interval: 60
-      #     debug: false
+      - name: install_packages_on_sauropod
+        function: install_packages_on_sauropod
+        module: tasks.preparation_for_services_deployment
+        description: "Install kernel-devel, Java 11 and podman on sauropod via SSH"
+        args:
+          retry_count: 3
+          retry_interval: 60
+          debug: false
 
       # - name: RDP_relay_setup
       #   function: RDP_relay_setup

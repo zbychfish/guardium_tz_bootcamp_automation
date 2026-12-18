@@ -210,13 +210,8 @@ def install_packages_on_sauropod(config: ConfigLoader, logger, verbose: bool = T
     ssh_port = ssh_config.get('port', 2223)
     ssh_username = ssh_config.get('username', 'root')
 
-    root_password = config.get_custom_variable('pwd')
-    if not root_password:
-        logger.error("✗ pwd not found in custom_variables")
-        return False
-
-    logger.info(f"  Connecting to sauropod ({sauropod_ip}:{ssh_port})")
-    ssh = SSHClient(host=sauropod_ip, port=ssh_port, username=ssh_username, password=root_password, timeout=60)
+    logger.info(f"  Connecting to sauropod ({sauropod_ip}:{ssh_port}) as {ssh_username}")
+    ssh = SSHClient(host=sauropod_ip, port=ssh_port, username=ssh_username, timeout=60)
 
     if not ssh.connect():
         logger.error("✗ Failed to connect to sauropod via SSH")
