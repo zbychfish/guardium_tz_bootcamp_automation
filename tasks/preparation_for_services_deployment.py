@@ -180,7 +180,7 @@ EOF""",
     return True
 
 
-def configure_swap(config: ConfigLoader, logger, verbose: bool = True, **kwargs) -> bool:
+def configure_swap_on_raptor(config: ConfigLoader, logger, verbose: bool = True, **kwargs) -> bool:
     logger.info("Configuring 8G swap file on raptor")
     commands = [
         "fallocate -l 8G /home/swapfile",

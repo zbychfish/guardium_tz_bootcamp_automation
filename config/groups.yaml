@@ -55,12 +55,12 @@ groups:
         args:
           debug: false
 
-      # - name: configure_swap
-      #   function: configure_swap
-      #   module: tasks.preparation_for_services_deployment
-      #   description: "Configure 8G swap file on raptor"
-      #   args:
-      #     debug: false
+      - name: configure_swap_on_raptor
+        function: configure_swap_on_raptor
+        module: tasks.preparation_for_services_deployment
+        description: "Configure 8G swap file on raptor"
+        args:
+          debug: false
 
       # - name: install_packages_on_sauropod
       #   function: install_packages_on_sauropod
