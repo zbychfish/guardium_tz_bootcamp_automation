@@ -96,7 +96,7 @@ def prepare_upload_content(config: ConfigLoader, logger, verbose: bool = True, *
     return True
 
 
-def configure_dbtraffic(config: ConfigLoader, logger, verbose: bool = True, **kwargs) -> bool:
+def configure_dbtraffic(config: ConfigLoader, logger, verbose: bool = True, *, pgsql_port: int, oracle_port: int, mssql_port: int, **kwargs) -> bool:
     logger.info("Configuring guardium_notes_dbtraffic (venv, yaml configs, deps)")
 
     try:
@@ -132,7 +132,7 @@ scenario:
 database:
   type: postgres
   host: raptor.demo.guardium
-  port: 5432
+  port: {pgsql_port}
   database: postgres
   user: tom
   password: {root_password}
@@ -145,7 +145,7 @@ EOF""",
 database:
   type: oracle
   host: sauropod.demo.guardium
-  port: 1522
+  port: {oracle_port}
   database: ORCLPDB1
   user: system
   password: {root_password}
@@ -158,7 +158,7 @@ EOF""",
 database:
   type: mssql
   host: ceratops.demo.guardium
-  port: 1433
+  port: {mssql_port}
   database: master
   user: sa
   password: {root_password}

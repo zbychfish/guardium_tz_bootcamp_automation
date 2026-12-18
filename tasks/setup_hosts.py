@@ -932,6 +932,7 @@ def install_edge_browser_on_ceratops(config, logger, verbose=True,
 def configure_mssql_on_ceratops(config, logger, verbose=True,
                                  ceratops_machine: str = "ceratops",
                                  ssh_username: str = "itzuser",
+                                 *, sa_user: str, mssql_port: int, command_timeout: int,
                                  debug: bool = False, **kwargs) -> bool:
     _header(logger, "CONFIGURE MSSQL ON CERATOPS (WINDOWS)")
 
@@ -939,9 +940,10 @@ def configure_mssql_on_ceratops(config, logger, verbose=True,
         with _ceratops_ssh(config, logger, ceratops_machine, ssh_username) as ssh:
             if ssh is None:
                 return False
-            pwd = config.get_custom_variable('pwd')
-            if not pwd:
-                logger.error("✗ pwd not found in custom_variables")
+            try:
+                pwd = get_wallet_secret(config, 'pwd')
+            except Exception as e:
+                logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
                 return False
             logger.info("  ➜ Checking MSSQLSERVER service state...")
             result = ssh.execute_command(
@@ -961,22 +963,22 @@ def configure_mssql_on_ceratops(config, logger, verbose=True,
             steps = [
                 ('net stop mssqlserver',                                                       'stop MSSQLSERVER'),
                 ('net start mssqlserver /mSQLCMD',                                             'start in single-user mode'),
-                (f'sqlcmd -S localhost -E -Q "ALTER LOGIN sa ENABLE"',                         'enable SA login'),
-                (f'sqlcmd -S localhost -E -Q "ALTER LOGIN sa WITH PASSWORD = \'{pwd}\'"',       'set SA password'),
+                (f'sqlcmd -S localhost -E -Q "ALTER LOGIN {sa_user} ENABLE"',                  f'enable {sa_user} login'),
+                (f'sqlcmd -S localhost -E -Q "ALTER LOGIN {sa_user} WITH PASSWORD = \'{pwd}\'"', f'set {sa_user} password'),
                 ('net stop mssqlserver',                                                       'stop MSSQLSERVER'),
                 ('net start mssqlserver',                                                      'start MSSQLSERVER'),
-                ('netsh advfirewall firewall add rule name="SQL Server 1433" dir=in action=allow protocol=TCP localport=1433 profile=any', 'open port 1433/TCP'),
+                (f'netsh advfirewall firewall add rule name="SQL Server {mssql_port}" dir=in action=allow protocol=TCP localport={mssql_port} profile=any', f'open port {mssql_port}/TCP'),
             ]
 
             for cmd, desc in steps:
                 logger.info(f"  ➜ {desc}...")
-                result = ssh.execute_command(cmd, timeout=60, print_output=verbose)
+                result = ssh.execute_command(cmd, timeout=command_timeout, print_output=verbose)
                 if result['rc'] != 0:
                     logger.error(f"✗ Failed to {desc} (rc={result['rc']}): {result['stderr'].strip()}")
                     return False
                 logger.info(f"  ✓ {desc}")
 
-            logger.info(f"✓ MSSQL SA login configured on {ceratops_machine}")
+            logger.info(f"✓ MSSQL {sa_user} login configured on {ceratops_machine}")
             return True
     except Exception as e:
         logger.error(f"✗ Unexpected error: {e}")
@@ -989,7 +991,8 @@ def configure_mssql_on_ceratops(config, logger, verbose=True,
 def restore_adventureworks_on_ceratops(config, logger, verbose=True,
                                         ceratops_machine: str = "ceratops",
                                         ssh_username: str = "itzuser",
-                                        bak_file: str = r'C:\windows\software\AdventureWorks2019.bak',
+                                        *, bak_file: str, sa_user: str, database_name: str,
+                                        data_dir: str, command_timeout: int,
                                         debug: bool = False, **kwargs) -> bool:
     _header(logger, "RESTORE ADVENTUREWORKS ON CERATOPS (MSSQL)")
 
@@ -997,23 +1000,24 @@ def restore_adventureworks_on_ceratops(config, logger, verbose=True,
         with _ceratops_ssh(config, logger, ceratops_machine, ssh_username) as ssh:
             if ssh is None:
                 return False
-            pwd = config.get_custom_variable('pwd')
-            if not pwd:
-                logger.error("✗ pwd not found in custom_variables")
+            try:
+                pwd = get_wallet_secret(config, 'pwd')
+            except Exception as e:
+                logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
                 return False
             restore_sql = (
-                f"RESTORE DATABASE AdventureWorks2019 FROM DISK = N'{bak_file}' "
-                f"WITH MOVE N'AdventureWorks2019' TO N'C:\\Program Files\\Microsoft SQL Server\\MSSQL15.MSSQLSERVER\\MSSQL\\DATA\\AdventureWorks2019.mdf', "
-                f"MOVE N'AdventureWorks2019_log' TO N'C:\\Program Files\\Microsoft SQL Server\\MSSQL15.MSSQLSERVER\\MSSQL\\DATA\\AdventureWorks2019_log.ldf', "
+                f"RESTORE DATABASE {database_name} FROM DISK = N'{bak_file}' "
+                f"WITH MOVE N'{database_name}' TO N'{data_dir}\\{database_name}.mdf', "
+                f"MOVE N'{database_name}_log' TO N'{data_dir}\\{database_name}_log.ldf', "
                 f"REPLACE, STATS = 10"
             )
-            cmd = f'sqlcmd -S localhost -U sa -P "{pwd}" -Q "{restore_sql}"'
-            logger.info(f"  ➜ Restoring AdventureWorks2019 from {bak_file}...")
-            result = ssh.execute_command(cmd, timeout=300, print_output=verbose)
+            cmd = f'sqlcmd -S localhost -U {sa_user} -P "{pwd}" -Q "{restore_sql}"'
+            logger.info(f"  ➜ Restoring {database_name} from {bak_file}...")
+            result = ssh.execute_command(cmd, timeout=command_timeout, print_output=verbose)
             if result['rc'] != 0:
                 logger.error(f"✗ Restore failed (rc={result['rc']}): {result['stderr'].strip() or result['stdout'].strip()}")
                 return False
-            logger.info(f"✓ AdventureWorks2019 restored on {ceratops_machine}")
+            logger.info(f"✓ {database_name} restored on {ceratops_machine}")
             return True
     except Exception as e:
         logger.error(f"✗ Unexpected error: {e}")
@@ -1026,8 +1030,8 @@ def restore_adventureworks_on_ceratops(config, logger, verbose=True,
 def setup_fam_files_on_ceratops(config, logger, verbose=True,
                                  ceratops_machine: str = "ceratops",
                                  ssh_username: str = "itzuser",
-                                 csv_src: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/fam/customers.csv",
-                                 txt_src: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/fam/financial_summary.txt",
+                                 *, csv_src: str, txt_src: str, fam_users: list,
+                                 fam_dir: str, command_timeout: int,
                                  debug: bool = False, **kwargs) -> bool:
     _header(logger, "FAM FILES SETUP ON CERATOPS")
 
@@ -1035,25 +1039,24 @@ def setup_fam_files_on_ceratops(config, logger, verbose=True,
         with _ceratops_ssh(config, logger, ceratops_machine, ssh_username) as ssh:
             if ssh is None:
                 return False
-            pwd = config.get_custom_variable('pwd')
-            if not pwd:
-                logger.error("✗ pwd not found in custom_variables")
+            try:
+                pwd = get_wallet_secret(config, 'pwd')
+            except Exception as e:
+                logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
                 return False
             csv_filename = os.path.basename(csv_src)
             txt_filename = os.path.basename(txt_src)
 
-            steps = [
-                (f'net user tom "{pwd}" /add',                                        'create user tom'),
-                (f'net user jerry "{pwd}" /add',                                      'create user jerry'),
-                ('mkdir "C:\\FAMGUARD"',                                              'create C:\\FAMGUARD'),
-                ('mkdir "C:\\FAMGUARD\\Privileged"',                                  'create Privileged dir'),
-                ('mkdir "C:\\FAMGUARD\\Controlled"',                                  'create Controlled dir'),
-                ('icacls "C:\\FAMGUARD" /grant Everyone:(OI)(CI)F /T',               'set permissions on FAMGUARD'),
+            steps = [(f'net user {user} "{pwd}" /add', f'create user {user}') for user in fam_users] + [
+                (f'mkdir "{fam_dir}"',                                    f'create {fam_dir}'),
+                (f'mkdir "{fam_dir}\\Privileged"',                        'create Privileged dir'),
+                (f'mkdir "{fam_dir}\\Controlled"',                        'create Controlled dir'),
+                (f'icacls "{fam_dir}" /grant Everyone:(OI)(CI)F /T',      f'set permissions on {fam_dir}'),
             ]
 
             for cmd, desc in steps:
                 logger.info(f"  ➜ {desc}...")
-                result = ssh.execute_command(cmd, timeout=30, print_output=verbose)
+                result = ssh.execute_command(cmd, timeout=command_timeout, print_output=verbose)
                 if result['rc'] != 0:
                     combined = (result['stdout'] + result['stderr']).lower()
                     if desc.startswith('create user') and ('already' in combined or 'member' in combined):
@@ -1067,8 +1070,8 @@ def setup_fam_files_on_ceratops(config, logger, verbose=True,
                     logger.info(f"  ✓ {desc}")
 
             for local_src, remote_dest, desc in [
-                (csv_src, f'C:\\FAMGUARD\\Privileged\\{csv_filename}', f'upload {csv_filename} to Privileged'),
-                (txt_src, f'C:\\FAMGUARD\\Controlled\\{txt_filename}', f'upload {txt_filename} to Controlled'),
+                (csv_src, f'{fam_dir}\\Privileged\\{csv_filename}', f'upload {csv_filename} to Privileged'),
+                (txt_src, f'{fam_dir}\\Controlled\\{txt_filename}', f'upload {txt_filename} to Controlled'),
             ]:
                 logger.info(f"  ➜ {desc}...")
                 if not ssh.upload_file(local_src, remote_dest):
@@ -1121,16 +1124,16 @@ WantedBy=multi-user.target
     return True
 
 
-def setup_fam_files_on_raptor(config, logger, verbose=True, **kwargs) -> bool:
+def setup_fam_files_on_raptor(config, logger, verbose=True, *, csv_src: str, txt_src: str, fam_dir: str, **kwargs) -> bool:
     from core.utils import execute_commands
 
     _header(logger, "FAM FILES SETUP ON RAPTOR")
 
     commands = [
-        "mkdir -p /FAM/Protected /FAM/Controlled",
-        "cp /opt/guardium_tz_bootcamp_automation/upload/source_files/fam/customers.csv /FAM/Protected/",
-        "cp /opt/guardium_tz_bootcamp_automation/upload/source_files/fam/financial_summary.txt /FAM/Controlled/",
-        "chmod -R 2777 /FAM",
+        f"mkdir -p {fam_dir}/Protected {fam_dir}/Controlled",
+        f"cp {csv_src} {fam_dir}/Protected/",
+        f"cp {txt_src} {fam_dir}/Controlled/",
+        f"chmod -R 2777 {fam_dir}",
     ]
 
     if not execute_commands(commands, logger, verbose):
