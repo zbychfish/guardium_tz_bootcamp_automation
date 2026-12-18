@@ -41,12 +41,12 @@ groups:
           ssh_port: 2223
           debug: false
         
-      # - name: update_system_packages
-      #   function: update_system_packages
-      #   module: tasks.preparation_for_services_deployment
-      #   description: "Update system packages on raptor (excluding kernel)"
-      #   args:
-      #     debug: false
+      - name: update_system_packages_on_raptor
+        function: update_system_packages_on_raptor
+        module: tasks.preparation_for_services_deployment
+        description: "Update system packages on raptor (excluding kernel)"
+        args:
+          debug: false
 
       
 

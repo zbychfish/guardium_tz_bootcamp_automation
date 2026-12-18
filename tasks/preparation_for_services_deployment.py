@@ -17,7 +17,7 @@ from core import execute_commands, download_and_extract, ConfigLoader, dnf_insta
 from core.ssh_client import SSHClient
 
 
-def update_system_packages(config: ConfigLoader, logger, verbose: bool = True, **kwargs) -> bool:
+def update_system_packages_on_raptor(config: ConfigLoader, logger, verbose: bool = True, **kwargs) -> bool:
     logger.info("Updating system packages on raptor (excluding kernel)")
     if not execute_commands(["dnf update --exclude=kernel* -y"], logger):
         logger.error("✗ System update failed")
