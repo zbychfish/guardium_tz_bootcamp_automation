@@ -8,6 +8,7 @@ from core.logger import get_logger
 from core.appliance_client import ApplianceClient
 from core.appliance_config_loader import ApplianceConfigLoader
 from core.guardium_rest_api import create_guardium_api
+from core.creds_manager import get_wallet_secret
 from core.appliance_operations import (
     restart_appliance as core_restart_appliance,
     configure_aggr_settings,
@@ -58,8 +59,6 @@ def reset_cli_password_all(
     config,
     logger,
     verbose: bool = True,
-    cloudsupport_password: Optional[str] = None,
-    cli_password: Optional[str] = None,
     debug: bool = True,
     **kwargs) -> bool:
     _header(logger, "RESET CLI PASSWORD ON ALL APPLIANCES")
@@ -85,8 +84,6 @@ def reset_cli_password_all(
         operation_name="reset_cli_password",
         logger=logger,
         config=config,
-        cloudsupport_password=cloudsupport_password,
-        cli_password=cli_password,
         debug=debug
     )
 
@@ -97,7 +94,6 @@ def accept_license_agreement_all(
     config,
     logger,
     verbose: bool = True,
-    cloudsupport_password: Optional[str] = None,
     debug: bool = False,
     **kwargs) -> bool:
     _header(logger, "ACCEPT LICENSE AGREEMENT ON ALL NON-CM APPLIANCES")
@@ -122,7 +118,6 @@ def accept_license_agreement_all(
         operation_name="accept_license_agreement",
         logger=logger,
         config=config,
-        cloudsupport_password=cloudsupport_password,
         debug=debug
     )
 
@@ -464,11 +459,9 @@ def create_oauth_client(
     config,
     logger,
     verbose: bool = True,
-    appliance_name: str = "cm01",
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
-    client_id: str = "BOOTCAMP",
+    *,
+    appliance_name: str,
+    client_id: str,
     debug: bool = False,
     **kwargs) -> bool:
     import json
@@ -476,7 +469,7 @@ def create_oauth_client(
 
     _header(logger, f"CREATE OAUTH CLIENT: {client_id}")
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
@@ -545,26 +538,21 @@ def create_demo_user(
     config,
     logger,
     verbose: bool = True,
-    appliance_name: str = "cm01",
-    accessmgr_password: Optional[str] = None,
-    demo_password: Optional[str] = None,
+    *,
+    appliance_name: str,
+    debug: bool = False,
     **kwargs) -> bool:
     import traceback
     from core.guardium_rest_api import create_guardium_api
 
     _header(logger, "CREATE DEMO USER")
 
-    if not accessmgr_password:
-        accessmgr_password = config.get_custom_variable('predefined_admin_gui_pwds')
-        if not accessmgr_password:
-            logger.error("predefined_admin_gui_pwds not found in custom_variables")
-            return False
-
-    if not demo_password:
-        demo_password = config.get_custom_variable('pwd')
-        if not demo_password:
-            logger.error("pwd not found in custom_variables")
-            return False
+    try:
+        accessmgr_password = get_wallet_secret(config, 'predefined_admin_gui_pwds')
+        demo_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get password from wallet: {type(e).__name__}: {e}")
+        return False
 
     try:
         api = create_guardium_api(config, logger, appliance_name)

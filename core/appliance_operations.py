@@ -826,8 +826,6 @@ def reset_cli_password(
     config,
     logger,
     appliance_name: str,
-    cloudsupport_password: Optional[str] = None,
-    cli_password: Optional[str] = None,
     debug: bool = True) -> bool:
     import paramiko
     import traceback
@@ -848,10 +846,8 @@ def reset_cli_password(
         return False
 
     try:
-        if not cloudsupport_password:
-            cloudsupport_password = get_wallet_secret(config, 'cloudsupport_pwd')
-        if not cli_password:
-            cli_password = get_wallet_secret(config, 'cli_pwd')
+        cloudsupport_password = get_wallet_secret(config, 'cloudsupport_pwd')
+        cli_password = get_wallet_secret(config, 'cli_pwd')
     except Exception as e:
         logger.error(f"✗ Failed to get password from wallet: {type(e).__name__}: {e}")
         return False
@@ -1956,7 +1952,6 @@ def accept_license_agreement(
     config,
     logger,
     appliance_name: str,
-    cloudsupport_password: Optional[str] = None,
     debug: bool = False) -> bool:
     import paramiko
 
@@ -1975,12 +1970,11 @@ def accept_license_agreement(
         logger.error(f"No IP for appliance '{appliance_name}'")
         return False
 
-    if not cloudsupport_password:
-        try:
-            cloudsupport_password = get_wallet_secret(config, 'cloudsupport_pwd')
-        except Exception as e:
-            logger.error(f"✗ Failed to get 'cloudsupport_pwd' from wallet: {type(e).__name__}: {e}")
-            return False
+    try:
+        cloudsupport_password = get_wallet_secret(config, 'cloudsupport_pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'cloudsupport_pwd' from wallet: {type(e).__name__}: {e}")
+        return False
 
     flag_file = "/opt/IBM/Guardium/etc/gflags/guard_license_agreement_accepted"
     cmds = [
