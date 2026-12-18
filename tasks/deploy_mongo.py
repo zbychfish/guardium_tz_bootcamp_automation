@@ -12,7 +12,7 @@ from urllib.parse import quote_plus
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "core"))
 
-from core import execute_local_command, execute_commands, execute_mongo_js, modify_config_file, write_file, ConfigLoader, dnf_install
+from core import execute_local_command, execute_commands, execute_mongo_js, modify_config_file, write_file, ConfigLoader, dnf_install, get_wallet_secret
 
 
 def _header(logger, title: str):
@@ -217,7 +217,11 @@ def configure_ssl_for_mongo(logger, verbose: bool = True) -> bool:
 def deploy_mongo_on_raptor(config, logger, verbose: bool = True, **kwargs) -> bool:
     _header(logger, "MongoDB deployment on raptor")
 
-    password = config.get_custom_variable('pwd')
+    try:
+        password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
+        return False
 
     if not create_mongodb_repo_file(logger, verbose):
         return False

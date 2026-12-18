@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "core"))
 
-from core import execute_local_command, execute_commands, ConfigLoader
+from core import execute_local_command, execute_commands, ConfigLoader, get_wallet_secret
 
 SYSCTL_CONTENT = (
     "# Informix shared memory settings\n"
@@ -41,12 +41,6 @@ LIMITS_CONTENT = (
 
 LIMITS_FILE = "/etc/security/limits.conf"
 
-INSTALL_DIR     = "/opt/ibm/informix"
-INFORMIX_SERVER = "ifxserver"
-INFORMIX_HOST   = "raptor.demo.guardium"
-INFORMIX_PORT   = 9088
-ROOTDBS_SIZE_KB = 200000
-
 
 def _header(logger, title: str):
     logger.info("=" * 60)
@@ -74,25 +68,26 @@ def _env(install_dir, informix_server):
 
 
 def deploy_informix(
-    config, logger, verbose: bool = True,
-    installer_filename: str = "ibm.server.15.0.1.0.Linux.64.x86_64.tar",
-    installer_source_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/informix",
-    install_tmp_dir: str = "/opt/informix_tmp",
-    install_dir: str = INSTALL_DIR,
-    informix_server: str = INFORMIX_SERVER,
-    informix_host: str = INFORMIX_HOST,
-    informix_port: int = INFORMIX_PORT,
-    informix_admin_port: int = 9089,
-    rootdbs_size_kb: int = ROOTDBS_SIZE_KB,
-    jdbc_jars: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/informix/jdbc-15.0.1.3.jar:/opt/guardium_tz_bootcamp_automation/upload/source_files/informix/bson-4.11.1.jar",
+    config, logger, verbose: bool = True, *,
+    installer_filename: str,
+    installer_source_dir: str,
+    install_tmp_dir: str,
+    install_dir: str,
+    informix_server: str,
+    informix_host: str,
+    informix_port: int,
+    informix_admin_port: int,
+    rootdbs_size_kb: int,
+    jdbc_jars: str,
     **kwargs
 ) -> bool:
 
     _header(logger, "DEPLOY INFORMIX")
 
-    password = config.get_custom_variable('pwd')
-    if not password:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     local_installer = f"{installer_source_dir}/{installer_filename}"
@@ -384,16 +379,19 @@ def informix_setup_ssl(
     config,
     logger,
     verbose: bool = True,
-    install_dir: str = INSTALL_DIR,
-    informix_server: str = INFORMIX_SERVER,
-    informix_host: str = INFORMIX_HOST,
+    *,
+    install_dir: str,
+    informix_server: str,
+    informix_host: str,
+    informix_port: int,
     **kwargs) -> bool:
 
     _header(logger, "INFORMIX SSL SETUP")
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     service_name = f"informix-{informix_server}"
@@ -428,7 +426,7 @@ def informix_setup_ssl(
     logger.info("✓ certificate created")
 
     # ── sqlhosts: add SSL entry ───────────────────────────────────────────────
-    ssl_entry = f"{informix_server}_ssl    onsocssl    0.0.0.0    {INFORMIX_PORT + 1}"
+    ssl_entry = f"{informix_server}_ssl    onsocssl    0.0.0.0    {informix_port + 1}"
     sqlhosts = f"{install_dir}/etc/sqlhosts"
     logger.info(f"➜ append SSL entry to {sqlhosts}")
     if not _run(

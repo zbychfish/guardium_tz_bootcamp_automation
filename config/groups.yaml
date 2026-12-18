@@ -211,9 +211,9 @@ groups:
       - name: deploy_mysql_on_raptor
         function: deploy_mysql_on_raptor
         module: tasks.deploy_mysql
-        description: "Deploy MySQL 8.4 LTS on raptor"
+        description: "Deploy MySQL 9 on raptor"
         args:
-          mysql_release_rpm: "https://dev.mysql.com/get/mysql84-community-release-el9-1.noarch.rpm"
+          mysql_release_rpm: "https://repo.mysql.com/mysql97-community-release-el9.rpm"
           debug: false
       
       - name: deploy_mongo_on_raptor
@@ -236,6 +236,8 @@ groups:
         description: "Deploy Oracle 21c in the container"
         args:
           image_source_path: "/opt/guardium_tz_bootcamp_automation/upload/source_files/oracle/oracle_db_21c_image_with_oua.tar.gz"
+          ssh_port: 2223
+          ssh_username: "root"
           debug: false
 
       - name: deploy_oracle_on_sauropod
@@ -243,6 +245,8 @@ groups:
         module: tasks.deploy_oracle
         description: "Deploy Oracle 21c on sauropod"
         args:
+          ssh_port: 2223
+          ssh_username: "root"
           debug: false
       
       - name: deploy_db2_on_raptor
@@ -257,6 +261,8 @@ groups:
         module: tasks.deploy_cassandra
         description: "Deploy Apache Cassandra 4.1 on sauropod"
         args:
+          ssh_port: 2223
+          ssh_username: "root"
           debug: false
 
       - name: deploy_informix_on_raptor
@@ -284,6 +290,7 @@ groups:
           install_dir: "/opt/ibm/informix"
           informix_server: "ifxserver"
           informix_host: "raptor.demo.guardium"
+          informix_port: 9088
           debug: false
 
   setup_appliances:

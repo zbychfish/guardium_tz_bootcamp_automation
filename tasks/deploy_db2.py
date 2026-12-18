@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "core"))
 
-from core import execute_commands, execute_local_command, ConfigLoader, write_file, dnf_install
+from core import execute_commands, execute_local_command, ConfigLoader, write_file, dnf_install, get_wallet_secret
 
 
 def _header(logger, title: str):
@@ -26,9 +26,10 @@ def _cmds(commands, logger, verbose, desc: str) -> bool:
 def deploy_db2_on_raptor(config, logger, verbose: bool = True, **kwargs) -> bool:
     _header(logger, "Installing Db2 prerequisites on raptor")
 
-    password = config.get_custom_variable('pwd')
-    if not password:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     db2_lic_b64 = config.get_custom_variable('db2_lic')

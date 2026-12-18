@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "core"))
 
-from core import ConfigLoader, dnf_install
+from core import ConfigLoader, dnf_install, get_wallet_secret
 
 
 def _header(logger, title: str):
@@ -37,9 +37,10 @@ def _run(cmd, logger, desc: str, timeout: int = 120, input_data: str = None) -> 
 def deploy_postgres_on_raptor(config: ConfigLoader, logger, verbose: bool = True, **kwargs) -> bool:
     _header(logger, "PostgreSQL 16 deployment on raptor (local)")
 
-    password = config.get_custom_variable('pwd')
-    if not password:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     raptor_ip = config.get_machine_ip('raptor', use_private=True)

@@ -38,7 +38,8 @@ def _ssh_cmds(ssh, commands, logger, desc: str, timeout: int = 30, stop_on_error
     return True
 
 
-def deploy_cassandra_on_sauropod(config: ConfigLoader, logger, verbose: bool = True, **kwargs) -> bool:
+def deploy_cassandra_on_sauropod(config: ConfigLoader, logger, verbose: bool = True, *,
+                                 ssh_port: int, ssh_username: str, **kwargs) -> bool:
     _header(logger, "Apache Cassandra 4.1 deployment on sauropod")
 
     sauropod_ip = config.get_machine_ip('sauropod', use_private=True)
@@ -46,17 +47,8 @@ def deploy_cassandra_on_sauropod(config: ConfigLoader, logger, verbose: bool = T
         logger.error("✗ sauropod IP not found in configuration")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-
-    root_password = config.get_custom_variable('pwd')
-    if not root_password:
-        logger.error("✗ pwd not found in custom_variables")
-        return False
-
     logger.info(f"  ➜ SSH {ssh_username}@{sauropod_ip}:{ssh_port}")
-    ssh = SSHClient(host=sauropod_ip, port=ssh_port, username=ssh_username, password=root_password, timeout=60)
+    ssh = SSHClient(host=sauropod_ip, port=ssh_port, username=ssh_username, timeout=60)
     if not ssh.connect():
         logger.error("✗ Failed to connect to sauropod via SSH")
         return False

@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "core"))
 
-from core import execute_local_command, execute_commands, execute_mysql_sql, write_file, ConfigLoader, dnf_install
+from core import execute_local_command, execute_commands, execute_mysql_sql, write_file, ConfigLoader, dnf_install, get_wallet_secret
 
 
 def _header(logger, title: str):
@@ -105,33 +105,23 @@ def create_mysql_config_file(password: str, logger, verbose: bool = True) -> boo
         return False
 
 
-def deploy_mysql_on_raptor(config, logger, verbose: bool = True,
-                           mysql_release_rpm: str = None,
+def deploy_mysql_on_raptor(config, logger, verbose: bool = True, *,
+                           mysql_release_rpm: str,
                            **kwargs) -> bool:
     _header(logger, "MySQL deployment on raptor")
 
-    if not mysql_release_rpm:
-        logger.error("✗ mysql_release_rpm is required")
+    try:
+        password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
-    password = config.get_custom_variable('pwd')
-
     logger.info("  ➜ Installing mysql-community-server via dnf")
-    if not execute_commands([
-        "rpm --import https://repo.mysql.com/RPM-GPG-KEY-mysql-2023",
-        "dnf config-manager --disable mysql-9.7-lts-community 2>/dev/null || true",
-        "dnf config-manager --disable mysql-tools-9.7-lts-community 2>/dev/null || true"
-    ], logger, verbose):
+    if not execute_commands(["rpm --import https://repo.mysql.com/RPM-GPG-KEY-mysql-2023"], logger, verbose):
         logger.error("✗ MySQL repo configuration failed")
         return False
     if not dnf_install(mysql_release_rpm, logger):
         logger.error("✗ MySQL repo RPM installation failed")
-        return False
-    if not execute_commands([
-        "dnf config-manager --enable mysql-8.4-lts-community 2>/dev/null",
-        "dnf config-manager --enable mysql-tools-8.4-lts-community 2>/dev/null"
-    ], logger, verbose):
-        logger.error("✗ MySQL repo configuration failed")
         return False
     if not dnf_install("mysql-community-server", logger):
         logger.error("✗ MySQL installation failed")

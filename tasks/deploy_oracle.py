@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "core"))
 
-from core import ConfigLoader, ssh_dnf_install
+from core import ConfigLoader, ssh_dnf_install, get_wallet_secret
 from core.ssh_client import SSHClient
 
 
@@ -52,7 +52,8 @@ def _ssh_cmds(ssh, commands, logger, desc: str, timeout: int = 60, stop_on_error
     return True
 
 
-def deploy_oracle_on_sauropod(config: ConfigLoader, logger, verbose: bool = True, **kwargs) -> bool:
+def deploy_oracle_on_sauropod(config: ConfigLoader, logger, verbose: bool = True, *,
+                              ssh_port: int, ssh_username: str, **kwargs) -> bool:
     _header(logger, "Oracle Database 21c deployment on sauropod")
 
     sauropod_ip = config.get_machine_ip('sauropod', use_private=True)
@@ -60,19 +61,16 @@ def deploy_oracle_on_sauropod(config: ConfigLoader, logger, verbose: bool = True
         logger.error("✗ sauropod IP not found in configuration")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-
-    root_password = config.get_custom_variable('pwd')
-    if not root_password:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        root_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     logger.info(f"  ➜ SSH {ssh_username}@{sauropod_ip}:{ssh_port}")
 
     try:
-        with SSHClient(host=sauropod_ip, username=ssh_username, password=root_password,
+        with SSHClient(host=sauropod_ip, username=ssh_username,
                        port=ssh_port, timeout=60) as ssh:
             logger.info("  ✓ Connected to sauropod")
 
@@ -437,7 +435,10 @@ def setup_oracle_container_on_sauropod(
     config: ConfigLoader,
     logger,
     verbose: bool = False,
-    image_source_path: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/oracle/oracle_db_21c_image_with_oua.tar.gz",
+    *,
+    image_source_path: str,
+    ssh_port: int,
+    ssh_username: str,
     debug: bool = False,
     **kwargs
 ) -> bool:
@@ -448,19 +449,16 @@ def setup_oracle_container_on_sauropod(
         logger.error("✗ sauropod IP not found in machines config")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-
-    root_password = config.get_custom_variable('pwd')
-    if not root_password:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        root_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     image_filename = os.path.basename(image_source_path)
     remote_image_path = f"/opt/lab_files/{image_filename}"
 
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=root_password, port=ssh_port, timeout=60)
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username, port=ssh_port, timeout=60)
 
     try:
         logger.info(f"  ➜ SSH {ssh_username}@{sauropod_ip}:{ssh_port}")
