@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "core"))
 
 from core.ssh_client import SSHClient
 from core.logger import setup_logger
-from core import modify_config_file
+from core import modify_config_file, get_wallet_secret
 
 
 @contextmanager
@@ -648,9 +648,9 @@ def setup_hosts_on_remote_machine(config, logger, verbose: bool = True,
 
 
 def create_demo_user_on_ceratops(config, logger, verbose=True,
-                                  ceratops_machine: str = "ceratops",
-                                  ssh_username: str = "itzuser",
-                                  demo_username: str = "demo",
+                                  *, ceratops_machine: str,
+                                  ssh_username: str,
+                                  demo_username: str,
                                   debug: bool = False, **kwargs) -> bool:
     _header(logger, "CREATE DEMO USER ON CERATOPS (WINDOWS)")
 
@@ -658,9 +658,10 @@ def create_demo_user_on_ceratops(config, logger, verbose=True,
         with _ceratops_ssh(config, logger, ceratops_machine, ssh_username) as ssh:
             if ssh is None:
                 return False
-            pwd = config.get_custom_variable('pwd')
-            if not pwd:
-                logger.error("✗ pwd not found in custom_variables")
+            try:
+                pwd = get_wallet_secret(config, 'pwd')
+            except Exception as e:
+                logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
                 return False
             commands = [
                 f'net user {demo_username} "{pwd}" /add',
@@ -691,8 +692,8 @@ def create_demo_user_on_ceratops(config, logger, verbose=True,
 def copy_files_to_ceratops(config, logger, verbose=True,
                            ceratops_machine: str = "ceratops",
                            ssh_username: str = "itzuser",
-                           dest_dir: str = r'C:\bootcamp',
-                           source_dirs: list = None,
+                           *, dest_dir: str,
+                           source_dirs: list,
                            debug: bool = False, **kwargs) -> bool:
     _header(logger, "COPY AGENT FILES TO CERATOPS")
 
