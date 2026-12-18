@@ -61,15 +61,6 @@ class GuardiumRestAPIv2:
         response.raise_for_status()
         return response.json() if response.content else {}
 
-    def get_edge_ports(self, edge_name: Optional[str] = None) -> dict:
-        url = f'{self.base_url}/edge/ports'
-        params = {}
-        if edge_name:
-            params['edge_name'] = edge_name
-        response = requests.get(url, headers=self.get_headers(), params=params, verify=self.verify_ssl)
-        response.raise_for_status()
-        return response.json() if response.content else {}
-
 
 def create_guardium_api_v2(config, logger, appliance_name: str) -> GuardiumRestAPIv2:
     return GuardiumRestAPIv2(create_guardium_api(config, logger, appliance_name), logger=logger)

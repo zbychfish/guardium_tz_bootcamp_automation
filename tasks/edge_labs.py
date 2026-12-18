@@ -7,7 +7,6 @@ import tempfile
 import time
 import traceback
 
-import requests
 import paramiko
 
 from core.appliance_client import ApplianceClient
@@ -796,7 +795,6 @@ def import_edge_dashboard(config, logger, verbose=True,
 
 def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
                                         cm_appliance="cm",
-                                        edge_name="sauropod",
                                         installation_delay=None,
                                         debug=False, **kwargs):
     _header(logger, "CONFIGURE WINSTAP FOR EDGE ON CERATOPS")
@@ -811,58 +809,69 @@ def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
         logger.error("Sauropod IP not found in machines config")
         return False
 
+    ssh_config = config.get('ssh', {})
+    ssh_port = ssh_config.get('port', 2223)
+    ssh_username = ssh_config.get('username', 'root')
     pwd = config.get_custom_variable('pwd')
     if not pwd:
         logger.error("pwd not found in custom_variables")
         return False
 
-    api = create_guardium_api_v2(config, logger, cm_appliance)
-    api.get_token(username='demo', password=pwd)
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=pwd,
+                    port=ssh_port, timeout=30)
 
-    logger.info(f"➜ Getting Edge ports for '{edge_name}' via API v2...")
+    logger.info("➜ Getting haproxy NodePorts from sauropod...")
     try:
-        result = api.get_edge_ports(edge_name=edge_name)
-    except Exception as e:
-        logger.error(f"✗ GET /restAPI/v2/edge/ports API call failed: {e}")
-        if debug:
-            logger.error(traceback.format_exc())
-        return False
+        if not ssh.connect():
+            logger.error("✗ Failed to connect to sauropod")
+            return False
+        result = ssh.execute_command(
+            "kubectl -n edge describe svc haproxy-kubernetes-ingress",
+            print_output=False
+        )
+        if result['rc'] != 0:
+            logger.error(f"✗ kubectl failed: {result['stderr']}")
+            return False
+        svc_output = result['stdout']
+    finally:
+        ssh.disconnect()
 
-    port_map = {item.get('service'): item.get('port') for item in result.get('portMap', [])}
-    win_port = port_map.get('WIN')
-    win_tls_port = port_map.get('WIN_TLS')
-
-    if not win_port:
-        logger.error("✗ WIN port not found in edge ports response")
+    m9800 = re.search(r'NodePort:\s+port-9800\s+(\d+)/TCP', svc_output)
+    m9801 = re.search(r'NodePort:\s+port-9801\s+(\d+)/TCP', svc_output)
+    if not m9800:
+        logger.error("✗ NodePort for port-9800 not found in kubectl output")
         return False
-    if not win_tls_port:
-        logger.error("✗ WIN_TLS port not found in edge ports response")
+    if not m9801:
+        logger.error("✗ NodePort for port-9801 not found in kubectl output")
         return False
+    node_port_9800 = m9800.group(1)
+    node_port_9801 = m9801.group(1)
+    logger.info(f"  NodePort 9800 → {node_port_9800}")
+    logger.info(f"  NodePort 9801 → {node_port_9801}")
 
-    logger.info(f"  WIN Port → {win_port}")
-    logger.info(f"  WIN_TLS Port → {win_tls_port}")
+    api = create_guardium_api(config, logger, cm_appliance)
+    api.get_token(username='demo', password=pwd)
 
     for param, value in [
         ("WINSTAP_USING_EDGE",        "1"),
         ("WINSTAP_SQLGUARD_IP",       sauropod_ip),
-        ("WINSTAP_SQLGUARD_PORT",     str(win_port)),
-        ("WINSTAP_SQLGUARD_TLS_PORT", str(win_tls_port)),
+        ("WINSTAP_SQLGUARD_PORT",     node_port_9800),
+        ("WINSTAP_SQLGUARD_TLS_PORT", node_port_9801),
     ]:
         logger.info(f"  Setting {param}={value} on ceratops ({ceratops_ip})")
-        api.auth_api.gim_client_params(client_ip=ceratops_ip, param_name=param, param_value=value)
+        api.gim_client_params(client_ip=ceratops_ip, param_name=param, param_value=value)
 
     logger.info("➜ Scheduling GIM install on ceratops...")
-    api.auth_api.gim_schedule_install(client_ip=ceratops_ip, date="now")
-    if installation_delay:
-        logger.info(f"✓ Scheduled. Waiting {installation_delay}s before monitoring...")
-        time.sleep(installation_delay)
+    api.gim_schedule_install(client_ip=ceratops_ip, date="now")
+    logger.info(f"✓ Scheduled. Waiting {installation_delay}s before monitoring...")
+    time.sleep(installation_delay)
 
     logger.info("➜ Monitoring installation progress...")
     check_count = 0
     while True:
         check_count += 1
         logger.info(f"  Check #{check_count}: Querying module status...")
-        modules = api.auth_api.gim_list_client_modules(client_ip=ceratops_ip)
+        modules = api.gim_list_client_modules(client_ip=ceratops_ip)
 
         if "ErrorCode" in modules or "ErrorMessage" in modules:
             logger.error(f"  ✗ API Error: {modules.get('ErrorCode')} {modules.get('ErrorMessage')}")
