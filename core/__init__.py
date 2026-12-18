@@ -21,6 +21,7 @@ from .appliance_operations import setup_appnode  # Setup app-node on appliance
 
 # Credentials
 from .creds_manager import get_secret        # Get secret from KeePass (KDBX) database
+from .creds_manager import list_titles       # List entry titles in KeePass (KDBX) database
 
 # Utilities
 from .utils import get_env                   # Get environment variable value
@@ -57,6 +58,7 @@ __all__ = [
     'WindowsClient',
     'setup_appnode',
     'get_secret',
+    'list_titles',
     'get_env',
     'require_env',
     'strip_ansi',

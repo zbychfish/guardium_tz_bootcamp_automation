@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-from typing import Optional
+from typing import List, Optional
+
+
+def list_titles(db_path: str, db_password: str, keyfile: Optional[str] = None) -> List[str]:
+    from pykeepass import PyKeePass
+
+    return [e.title for e in PyKeePass(db_path, password=db_password, keyfile=keyfile).entries]
 
 
 def get_secret(db_path: str, db_password: str, entry_name: str, keyfile: Optional[str] = None) -> str:
