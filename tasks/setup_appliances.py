@@ -128,7 +128,6 @@ def set_shared_secret_all(
     config,
     logger,
     verbose: bool = True,
-    shared_secret: Optional[str] = None,
     debug: bool = True,
     **kwargs) -> bool:
     _header(logger, "SET SHARED SECRET AND GID ON ALL APPLIANCES")
@@ -199,8 +198,9 @@ def import_definitions_on_cm(
     config,
     logger,
     verbose: bool = True,
-    cm_appliance: str = "cm",
-    definitions_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/",
+    *,
+    cm_appliance: str,
+    definitions_dir: str,
     debug: bool = True,
     **kwargs) -> bool:
     from core.guardium_rest_api import import_definitions_files
@@ -304,27 +304,24 @@ def install_policy_on_collector_workaround(
     config,
     logger,
     verbose: bool = True,
-    cm_appliance: str = "cm",
-    collector_appliance: str = "coll1",
-    policy_name: str = "Default bootcamp policy",
-    install_action: str = "install_override",
-    retry_count: int = None,
-    retry_interval: int = None,
+    *,
+    cm_appliance: str,
+    collector_appliance: str,
+    policy_name: str,
+    install_action: str,
+    retry_count: int,
+    retry_interval: int,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "INSTALL POLICY ON COLLECTOR (WORKAROUND)")
-
-    if retry_count is None or retry_interval is None:
-        logger.error("✗ retry_count and retry_interval must be set in groups.yaml args")
-        return False
 
     appliance_loader = ApplianceConfigLoader(config_loader=config)
     collector_config = appliance_loader.get_appliance(collector_appliance)
     if not collector_config:
         logger.error(f"✗ Collector '{collector_appliance}' not found")
         return False
-    collector_hostname = collector_config.get('hostname') or f"{collector_appliance}.demo.guardium"
+    collector_hostname = f"{collector_appliance}.demo.guardium"
 
     params = _get_appliance_connection_params(config, logger, cm_appliance)
     if not params:
@@ -611,21 +608,15 @@ def set_unit_type_manager(
     config,
     logger,
     verbose: bool = True,
-    appliance_name: Optional[str] = None,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
+    *,
+    appliance_name: str,
     debug: bool = True,
     **kwargs) -> bool:
     import traceback
 
-    if not appliance_name:
-        logger.error("appliance_name is required")
-        return False
-
     _header(logger, f"SET UNIT TYPE MANAGER: {appliance_name}")
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
@@ -665,9 +656,6 @@ def restart_appliance_all(
     config,
     logger,
     verbose: bool = True,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
     debug: bool = True,
     wait_for_availability: bool = True,
     retry_interval: int = 10,
@@ -712,15 +700,10 @@ def configure_system_settings_all(
     logger,
     verbose: bool = True,
     hostname: Optional[str] = None,
-    domain: Optional[str] = None,
     ip_address: Optional[str] = None,
-    prefix: str = "/24",
-    timezone: Optional[str] = None,
-    ntp_servers: Optional[list] = None,
-    configure_hosts: bool = True,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
+    *,
+    prefix: str,
+    ntp_servers: list,
     debug: bool = True,
     **kwargs) -> bool:
     _header(logger, "CONFIGURE ALL SYSTEM SETTINGS (CONSOLIDATED)")
@@ -749,15 +732,9 @@ def configure_system_settings_all(
         logger=logger,
         config=config,
         hostname=hostname,
-        domain=domain,
         ip_address=ip_address,
         prefix=prefix,
-        timezone=timezone,
         ntp_servers=ntp_servers,
-        configure_hosts=configure_hosts,
-        user=user,
-        password=password,
-        prompt_regex=prompt_regex,
         debug=debug
     )
 
@@ -769,10 +746,8 @@ def register_appliances_all(
     logger,
     verbose: bool = True,
     cm_ip: Optional[str] = None,
-    cm_port: int = 8443,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
+    *,
+    cm_port: int,
     debug: bool = True,
     timeout: int = 240,
     **kwargs) -> bool:
@@ -811,9 +786,6 @@ def register_appliances_all(
             config=config,
             cm_ip=cm_ip,
             cm_port=cm_port,
-            user=user,
-            password=password,
-            prompt_regex=prompt_regex,
             debug=debug,
             timeout=timeout
         )

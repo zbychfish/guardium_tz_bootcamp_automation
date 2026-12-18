@@ -335,14 +335,15 @@ groups:
         module: tasks.setup_appliances
         description: "CONSOLIDATED: Configure ALL system settings in single CLI session per appliance (hostname, domain, small_disk, timeouts, network IP, timezone, NTP, hosts resolving, product GID). Executes in parallel (max 20), CM → Collectors → AppNodes order."
         args:
+          prefix: "/24"
+          ntp_servers: ["0.pool.ntp.org", "1.pool.ntp.org", "2.pool.ntp.org"]
           debug: false
       
       - name: set_shared_secret_all
         function: set_shared_secret_all
         module: tasks.setup_appliances
-        description: "Set shared secret on all appliances (parallel execution). Uses 'shared_secret' from custom_variables, defaults to 'guardium' if not found."
+        description: "Set shared secret on all appliances (parallel execution). Uses 'shared_secret' from wallet."
         args:
-          # shared_secret: "guardium"  # Optional - defaults to shared_secret from custom_variables or "guardium"
           debug: false
       
       - name: configure_aggregation_settings_all

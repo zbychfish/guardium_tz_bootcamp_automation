@@ -141,9 +141,6 @@ def restart_appliance(
     config,
     logger,
     appliance_name: str,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
     debug: bool = True,
     wait_for_availability: bool = True,
     retry_interval: int = 10,
@@ -152,7 +149,7 @@ def restart_appliance(
     mysql_busy_wait: int = 60) -> bool:
     import traceback
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
@@ -321,14 +318,11 @@ def configure_aggr_settings(
     config,
     logger,
     appliance_name: str,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
     debug: bool = True) -> bool:
     import traceback
     from .appliance_client import strip_ansi
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
@@ -409,18 +403,18 @@ def set_shared_secret(
     config,
     logger,
     appliance_name: str,
-    shared_secret: Optional[str] = None,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
     debug: bool = True) -> bool:
     import traceback
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
-    target_shared_secret = config.get_custom_variable('shared_secret') or "guardium"
+    try:
+        target_shared_secret = get_wallet_secret(config, 'shared_secret')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'shared_secret' from wallet: {type(e).__name__}: {e}")
+        return False
     target_gid = random.randint(1000, 100000)
 
     try:
@@ -467,15 +461,13 @@ def register_appliance(
     logger,
     appliance_name: str,
     cm_ip: Optional[str] = None,
-    cm_port: int = 8443,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
+    *,
+    cm_port: int,
     debug: bool = True,
     timeout: int = 240) -> bool:
     import traceback
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
@@ -659,15 +651,10 @@ def configure_system_settings_consolidated(
     logger,
     appliance_name: str,
     hostname: Optional[str] = None,
-    domain: Optional[str] = None,
     ip_address: Optional[str] = None,
-    prefix: str = "/24",
-    timezone: Optional[str] = None,
-    ntp_servers: Optional[List[str]] = None,
-    configure_hosts: bool = True,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
+    *,
+    prefix: str,
+    ntp_servers: List[str],
     debug: bool = True) -> bool:
     
     import traceback
@@ -676,26 +663,22 @@ def configure_system_settings_consolidated(
         getattr(logger, level)(f"[{appliance_name}] {msg}")
 
     try:
-        params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
+        params = _get_appliance_connection_params(config, logger, appliance_name)
         if not params:
             return False
 
         appliance_loader = ApplianceConfigLoader(config_loader=config)
         host = params['host']
 
+        timezone = config.get_custom_variable('timezone')
+        if not timezone:
+            _log("timezone not found in custom_variables", 'error')
+            return False
+
         if not hostname:
             hostname = appliance_name.rsplit('-', 1)[0] if '-' in appliance_name else appliance_name
-        if not domain:
-            domain = "demo.guardium"
         if not ip_address:
             ip_address = host
-
-        machines_info = config.get('machines_info', {})
-        target_timezone = timezone or machines_info.get('timezone', 'Europe/Warsaw')
-        if not ntp_servers:
-            ntp_servers = machines_info.get('ntp_servers', ['0.pool.ntp.org', '1.pool.ntp.org', '2.pool.ntp.org'])
-        if not isinstance(ntp_servers, list):
-            ntp_servers = ['0.pool.ntp.org', '1.pool.ntp.org', '2.pool.ntp.org']
 
         client = ApplianceClient(
             host=host, user=params['user'], password=params['password'],
@@ -719,10 +702,10 @@ def configure_system_settings_consolidated(
             _log("⚠ timeout during hostname change, continuing...", 'warning')
 
         try:
-            output = client.execute_command(f"store system domain {domain}")
+            output = client.execute_command("store system domain demo.guardium")
             if debug and output:
                 _log(output)
-            _log(f"✓ domain={domain}")
+            _log("✓ domain=demo.guardium")
         except TimeoutError:
             _log("⚠ timeout during domain change, continuing...", 'warning')
 
@@ -778,12 +761,12 @@ def configure_system_settings_consolidated(
             _log(f"⚠ ip={ip_address}{prefix} → unexpected response", 'warning')
 
         output = client.execute_command_with_confirmation(
-            command=f"store system clock timezone {target_timezone}",
+            command=f"store system clock timezone {timezone}",
             response="y"
         )
         if debug and output:
             _log(output)
-        _log(f"✓ timezone={target_timezone}")
+        _log(f"✓ timezone={timezone}")
 
         output = client.execute_command(f"store system time_server hostname {' '.join(ntp_servers)}")
         if debug and output:
@@ -813,7 +796,7 @@ def configure_system_settings_consolidated(
         _log(f"✓ hosts={len(hosts)} entries")
 
         client.disconnect()
-        _log(f"✓ done: hostname={hostname} ip={ip_address}{prefix} tz={target_timezone}")
+        _log(f"✓ done: hostname={hostname} ip={ip_address}{prefix} tz={timezone}")
         return True
 
     except Exception as e:

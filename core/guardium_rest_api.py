@@ -791,16 +791,19 @@ def import_definitions_files(
     logger,
     appliance_name: str,
     definition_files: list,
-    definitions_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/",
+    *,
+    definitions_dir: str,
     debug: bool = False) -> bool:
     import os
+    from .creds_manager import get_wallet_secret
     
     try:
         api = create_guardium_api(config, logger, appliance_name=appliance_name)
         
-        demo_password = config.get_custom_variable('pwd')
-        if not demo_password:
-            logger.error("pwd not found in custom_variables")
+        try:
+            demo_password = get_wallet_secret(config, 'pwd')
+        except Exception as e:
+            logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
             return False
         
         logger.info("Authenticating as demo user...")
