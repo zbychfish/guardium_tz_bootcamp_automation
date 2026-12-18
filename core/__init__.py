@@ -19,6 +19,9 @@ from .logger import get_logger               # Get logger instance for a module
 # Appliance Operations
 from .appliance_operations import setup_appnode  # Setup app-node on appliance
 
+# Credentials
+from .creds_manager import get_secret        # Get secret from KeePass (KDBX) database
+
 # Utilities
 from .utils import get_env                   # Get environment variable value
 from .utils import require_env               # Get required environment variable or raise error
@@ -53,6 +56,7 @@ __all__ = [
     'SSHClient',
     'WindowsClient',
     'setup_appnode',
+    'get_secret',
     'get_env',
     'require_env',
     'strip_ansi',

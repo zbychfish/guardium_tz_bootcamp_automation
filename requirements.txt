@@ -28,3 +28,6 @@ botocore>=1.34.0
 
 # Browser automation (for DPS import via Guardium Web UI)
 playwright>=1.40.0
+
+# Credentials wallet (KeePass KDBX)
+pykeepass>=4.0.0

@@ -9,6 +9,22 @@ groups:
     deployed_with: [initial]
     dependencies: []  # No dependencies - this is the first group
     stages:
+      - name: prepare_upload_content
+        function: prepare_upload_content
+        module: tasks.preparation_for_services_deployment
+        description: "Create upload directory, download source_files from IBM COS, clone guardium_notes_dbtraffic"
+        args:
+          cos_prefix: "V15"
+          debug: false
+          
+      - name: check_wallet_access
+        function: check_wallet_access
+        module: tasks.check_wallet_access
+        description: "Check access to KDBX wallet: retrieve cloudsupport_pwd using 'kek' from custom_variables"
+        args:
+          debug: false
+
+
       # - name: setup_hosts_local
       #   function: setup_hosts_locally
       #   module: tasks.setup_hosts
@@ -30,13 +46,7 @@ groups:
       #   args:
       #     debug: false
 
-      # - name: prepare_upload_content
-      #   function: prepare_upload_content
-      #   module: tasks.preparation_for_services_deployment
-      #   description: "Create upload directory, download source_files from IBM COS, clone guardium_notes_dbtraffic"
-      #   args:
-      #     cos_prefix: "V15"
-      #     debug: false
+      
 
       # - name: configure_dbtraffic
       #   function: configure_dbtraffic
