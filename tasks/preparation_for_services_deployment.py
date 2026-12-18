@@ -13,7 +13,7 @@ from pathlib import Path
 # Add core modules to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "core"))
 
-from core import execute_commands, download_and_extract, ConfigLoader, dnf_install
+from core import execute_commands, download_and_extract, ConfigLoader, dnf_install, get_wallet_secret
 from core.ssh_client import SSHClient
 
 
@@ -99,9 +99,10 @@ def prepare_upload_content(config: ConfigLoader, logger, verbose: bool = True, c
 def configure_dbtraffic(config: ConfigLoader, logger, verbose: bool = True, **kwargs) -> bool:
     logger.info("Configuring guardium_notes_dbtraffic (venv, yaml configs, deps)")
 
-    root_password = config.get_custom_variable("pwd")
-    if not root_password:
-        logger.error("✗ Custom variable 'pwd' not found")
+    try:
+        root_password = get_wallet_secret(config, "pwd")
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     dbtraffic_dir = "/opt/guardium_tz_bootcamp_automation/upload/guardium_notes_dbtraffic"
