@@ -78,7 +78,7 @@ class GroupManager:
         if not group:
             return []
         
-        return group.get('stages', [])
+        return group.get('stages') or []
     
     def load_stage_function(self, stage_info: Dict[str, str]) -> Optional[Callable]:
         """
@@ -132,11 +132,7 @@ class GroupManager:
         for group_name, group_info in self.groups.items():
             group_errors = []
             
-            stages = group_info.get('stages', [])
-            if not stages:
-                group_errors.append("No stages defined")
-            
-            for stage in stages:
+            for stage in group_info.get('stages') or []:
                 stage_name = stage.get('name', 'unknown')
                 func = self.load_stage_function(stage)
                 
