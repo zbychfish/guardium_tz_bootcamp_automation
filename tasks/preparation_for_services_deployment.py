@@ -32,7 +32,7 @@ def update_system_packages(config: ConfigLoader, logger, verbose: bool = True, *
     return True
 
 
-def prepare_upload_content(config: ConfigLoader, logger, verbose: bool = True, cos_prefix: str = "master", **kwargs) -> bool:
+def prepare_upload_content(config: ConfigLoader, logger, verbose: bool = True, cos_prefix: str = "master", *, repo_url: str, **kwargs) -> bool:
     logger.info("Creating upload directory")
     if not execute_commands(["mkdir -p /opt/guardium_tz_bootcamp_automation/upload"], logger):
         logger.error("✗ Failed to create upload directory")
@@ -87,7 +87,7 @@ def prepare_upload_content(config: ConfigLoader, logger, verbose: bool = True, c
 
     logger.info("Cloning guardium_notes_dbtraffic repository")
     if not execute_commands(
-        ["cd /opt/guardium_tz_bootcamp_automation/upload && rm -rf guardium_notes_dbtraffic && git clone https://github.com/zbychfish/guardium_notes_dbtraffic.git"],
+        [f"cd /opt/guardium_tz_bootcamp_automation/upload && rm -rf guardium_notes_dbtraffic && git clone {repo_url}"],
         logger
     ):
         logger.error("✗ Failed to clone guardium_notes_dbtraffic")

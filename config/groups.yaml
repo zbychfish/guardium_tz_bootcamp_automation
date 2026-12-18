@@ -15,6 +15,7 @@ groups:
         description: "Create upload directory, download source_files from IBM COS, clone guardium_notes_dbtraffic"
         args:
           cos_prefix: "V15"
+          repo_url: "https://github.com/zbychfish/guardium_notes_dbtraffic.git"
           debug: false
 
       - name: check_wallet_access
@@ -29,14 +30,16 @@ groups:
         module: tasks.setup_hosts
         description: "Configure /etc/hosts, SSHD, and root password on raptor (local)"
         args:
+          machine_name: "raptor"
           debug: false
 
-      # - name: setup_hosts_remote
-      #   function: setup_hosts_on_remote_machine
-      #   module: tasks.setup_hosts
-      #   description: "Configure /etc/hosts, SSHD, and root password on all remote machines"
-      #   args:
-      #     debug: false
+      - name: setup_hosts_remote
+        function: setup_hosts_on_remote_machine
+        module: tasks.setup_hosts
+        description: "Configure /etc/hosts, SSHD, and root password on all remote machines"
+        args:
+          ssh_port: 2223
+          debug: false
         
       # - name: update_system_packages
       #   function: update_system_packages

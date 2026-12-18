@@ -522,7 +522,7 @@ fi
 
 
 def setup_hosts_locally(config, logger, verbose: bool = True,
-                        machine_name: str = "raptor",
+                        *, machine_name: str,
                         configure_sshd: bool = True,
                         **kwargs) -> bool:
     from core.creds_manager import get_wallet_secret
@@ -577,14 +577,10 @@ def setup_hosts_locally(config, logger, verbose: bool = True,
 def setup_hosts_on_remote_machine(config, logger, verbose: bool = True,
                                   use_private_ip: bool = True,
                                   ssh_port: int = 2223,
+                                  ssh_username: str = "itzuser",
                                   configure_sshd: bool = True,
                                   **kwargs) -> bool:
     all_machines = config.get_machines()
-    credentials = {
-        'username': config.get_custom_variable('username', 'root'),
-        'password': config.get_custom_variable('password'),
-        'ssh_key': config.get_custom_variable('ssh_private_key')
-    }
     root_password = config.get_custom_variable('pwd')
     timezone = config.get_custom_variable('timezone')
     remote_machines = config.get('tasks', {}).get('remote_machines', [])
@@ -605,7 +601,6 @@ def setup_hosts_on_remote_machine(config, logger, verbose: bool = True,
             logger.warning(f"  {machine_name} not found in configuration — skipping")
             continue
 
-        username = credentials.get('username', 'root')
         host = machine_info.get('private_ip') if use_private_ip else machine_info.get('host')
         if not host and use_private_ip:
             host = machine_info.get('host')
@@ -613,9 +608,9 @@ def setup_hosts_on_remote_machine(config, logger, verbose: bool = True,
             logger.error(f"✗ No IP address for {machine_name}")
             return False
 
-        logger.info(f"  Setting up {machine_name} ({host})")
+        logger.info(f"  Setting up {machine_name} ({host}) as {ssh_username}")
         try:
-            with SSHClient(host=host, username=username, port=ssh_port) as ssh:
+            with SSHClient(host=host, username=ssh_username, port=ssh_port) as ssh:
                 hostname = f"{machine_name}.demo.guardium"
                 if not set_hostname_remote(ssh, hostname, logger):
                     logger.error(f"✗ Failed to set hostname on {machine_name}")
