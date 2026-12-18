@@ -206,7 +206,7 @@ groups:
     name: "Standard databases installation"
     description: "setup DB engines on bootcamp machines"
     deployed_with: [databases]
-    dependencies: [initial_preparation, setup_appliances]  # Requires initial_preparation to be completed
+    dependencies: [initial_preparation]  # Requires initial_preparation to be completed
     stages:
       - name: deploy_mysql_on_raptor
         function: deploy_mysql_on_raptor
@@ -304,8 +304,6 @@ groups:
         module: tasks.setup_appliances
         description: "Reset CLI password on all appliances using cloudsupport account and sudo (parallel execution)"
         args:
-          # cloudsupport_password: "password"  # Optional - defaults to cloudsupport_pwd from custom_variables
-          # cli_password: "password"  # Optional - defaults to cli_pwd from custom_variables
           debug: false
 
       - name: accept_license_agreement_all
