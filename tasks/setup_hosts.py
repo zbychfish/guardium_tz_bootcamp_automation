@@ -580,8 +580,14 @@ def setup_hosts_on_remote_machine(config, logger, verbose: bool = True,
                                   ssh_username: str = "itzuser",
                                   configure_sshd: bool = True,
                                   **kwargs) -> bool:
+    from core.creds_manager import get_wallet_secret
+
     all_machines = config.get_machines()
-    root_password = config.get_custom_variable('pwd')
+    try:
+        root_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
+        return False
     timezone = config.get_custom_variable('timezone')
     remote_machines = config.get('tasks', {}).get('remote_machines', [])
     windows_machines = config.get('tasks', {}).get('windows_machines', [])
