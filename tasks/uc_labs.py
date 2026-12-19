@@ -4,11 +4,10 @@ import glob
 import os
 import time
 import traceback
-from typing import Optional
 
 from core.appliance_client import ApplianceClient
-from core.appliance_config_loader import ApplianceConfigLoader
 from core.appliance_operations import _get_appliance_connection_params
+from core.creds_manager import get_wallet_secret
 from core.guardium_rest_api import create_guardium_api
 from core.logger import get_logger
 from core.ssh_client import SSHClient
@@ -115,18 +114,15 @@ def setup_kafka_node(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: Optional[str] = None,
-    retry_interval: Optional[int] = None,
-    max_retries: Optional[int] = None,
-    wait_seconds: Optional[int] = None,
+    *,
+    appliance_name: str,
+    retry_interval: int,
+    max_retries: int,
+    wait_seconds: int,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "SETUP KAFKA NODE")
-
-    if appliance_name is None or retry_interval is None or max_retries is None or wait_seconds is None:
-        logger.error("✗ appliance_name, retry_interval, max_retries, and wait_seconds must be set in groups.yaml args")
-        return False
 
     params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
@@ -205,23 +201,23 @@ def register_kafka_cluster(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: str = "cm",
-    cluster_name: str = "kafka_cluster_1",
-    member_list: str = "kafka1.demo.guardium",
-    apply_cruise_control: bool = False,
-    stabilize_seconds: int = None,
-    debug: bool = True,
+    *,
+    cm_appliance: str,
+    cluster_name: str,
+    member_list: str,
+    apply_cruise_control: bool,
+    stabilize_seconds: int,
+    max_attempts: int,
+    retry_delay: int,
+    debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "REGISTER KAFKA CLUSTER")
 
-    if stabilize_seconds is None:
-        logger.error("✗ stabilize_seconds not set in groups.yaml args")
-        return False
-
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, cm_appliance)
@@ -229,8 +225,8 @@ def register_kafka_cluster(
 
     logger.info(f"  cluster={cluster_name} members={member_list} cruise_control={apply_cruise_control}")
 
-    for attempt in range(1, 11):
-        logger.info(f"➜ create_kafka_cluster (attempt {attempt}/10)")
+    for attempt in range(1, max_attempts + 1):
+        logger.info(f"➜ create_kafka_cluster (attempt {attempt}/{max_attempts})")
         result = api.create_kafka_cluster(
             cluster_name=cluster_name,
             member_list=member_list,
@@ -239,13 +235,13 @@ def register_kafka_cluster(
         if debug:
             logger.info(f"  API response: {result}")
         if isinstance(result, dict) and result.get('ErrorCode'):
-            logger.warning(f"⚠ attempt {attempt}/10 failed (ErrorCode {result['ErrorCode']}): {result.get('ErrorMessage', '')} — retrying in 60s...")
-            time.sleep(60)
+            logger.warning(f"⚠ attempt {attempt}/{max_attempts} failed (ErrorCode {result['ErrorCode']}): {result.get('ErrorMessage', '')} — retrying in {retry_delay}s...")
+            time.sleep(retry_delay)
         else:
-            logger.info(f"✓ cluster registration accepted (attempt {attempt}/10)")
+            logger.info(f"✓ cluster registration accepted (attempt {attempt}/{max_attempts})")
             break
     else:
-        logger.error("✗ Kafka cluster registration failed after 10 attempts")
+        logger.error(f"✗ Kafka cluster registration failed after {max_attempts} attempts")
         return False
 
     logger.info(f"⌛ waiting {stabilize_seconds}s ({stabilize_seconds // 60} min) for Kafka cluster to stabilize...")
@@ -257,25 +253,26 @@ def create_uc_credential_for_oracle_container(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: str = "cm",
-    credential_name: str = "oracle_container_sauropod",
-    credential_type: str = "JDBC Credentials",
-    cred_username: str = "guardium",
-    cred_password: Optional[str] = None,
+    *,
+    cm_appliance: str,
+    credential_name: str,
+    credential_type: str,
+    cred_username: str,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "CREATE UC CREDENTIAL FOR ORACLE CONTAINER")
 
-    if not cred_password:
-        cred_password = config.get_custom_variable('simple_pwd')
-    if not cred_password:
-        logger.error("✗ cred_password not provided and 'simple_pwd' not found in custom_variables")
+    try:
+        cred_password = get_wallet_secret(config, 'simple_pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'simple_pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, cm_appliance)
@@ -296,35 +293,35 @@ def import_uc_profile_oracle_container(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: Optional[str] = None,
-    csv_path: Optional[str] = None,
-    jar_file: Optional[str] = None,
-    update_mode: Optional[bool] = None,
-    test_connections: Optional[bool] = None,
-    wait_seconds: Optional[int] = None,
-    debug: bool = True,
+    *,
+    cm_appliance: str,
+    csv_path: str,
+    jar_file: str,
+    update_mode: bool,
+    test_connections: bool,
+    wait_seconds: int,
+    max_attempts: int,
+    retry_delay: int,
+    debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "IMPORT UC PROFILE")
-
-    if cm_appliance is None or csv_path is None or jar_file is None or update_mode is None or test_connections is None or wait_seconds is None:
-        logger.error("✗ cm_appliance, csv_path, jar_file, update_mode, test_connections, and wait_seconds must be set in groups.yaml args")
-        return False
 
     logger.info(f"  csv={csv_path}")
     logger.info(f"  jar={jar_file}")
     logger.info(f"  update_mode={update_mode} test_connections={test_connections}")
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, cm_appliance)
     api.get_token(username='demo', password=pwd)
 
-    for attempt in range(1, 6):
-        logger.info(f"➜ import_profiles_from_file (attempt {attempt}/5)")
+    for attempt in range(1, max_attempts + 1):
+        logger.info(f"➜ import_profiles_from_file (attempt {attempt}/{max_attempts})")
         result = api.import_profiles_from_file(
             csv_path=csv_path,
             jar_file=jar_file,
@@ -342,13 +339,13 @@ def import_uc_profile_oracle_container(
 
         msg = result.get('Message', '')
         if 'no uploads found' in msg:
-            logger.warning(f"⚠ attempt {attempt}/5: jar not yet available — retrying in 60s...")
-            time.sleep(60)
+            logger.warning(f"⚠ attempt {attempt}/{max_attempts}: jar not yet available — retrying in {retry_delay}s...")
+            time.sleep(retry_delay)
             continue
         logger.info("✓ UC profile imported")
         break
     else:
-        logger.error("✗ import_profiles_from_file failed after 5 attempts (jar not found)")
+        logger.error(f"✗ import_profiles_from_file failed after {max_attempts} attempts (jar not found)")
         return False
 
     logger.info(f"⌛ waiting {wait_seconds}s ({wait_seconds // 60} min) for UC profile to be processed...")
@@ -360,8 +357,9 @@ def test_uc_profile_connection(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: str = "cm",
-    profile_name: str = "oracle_21_container_sauropod",
+    *,
+    cm_appliance: str,
+    profile_name: str,
     debug: bool = False,
     **kwargs) -> bool:
 
@@ -398,32 +396,23 @@ def bulk_install_uc_profile(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: str = "cm",
-    profile_names: str = "oracle_21_container_sauropod",
-    bulk_install_hosts: str = "coll1.demo.guardium",
-    debug: bool = True,
+    *,
+    cm_appliance: str,
+    profile_names: str,
+    bulk_install_hosts: str,
+    debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "BULK INSTALL UC PROFILE")
     
     logger.info(f"  profileNames={profile_names} hosts={bulk_install_hosts}")
 
-    cli_pwd = config.get_custom_variable('cli_pwd')
-    if not cli_pwd:
-        logger.error("✗ cli_pwd not found in custom_variables")
+    params = _get_appliance_connection_params(config, logger, cm_appliance)
+    if not params:
         return False
 
-    appliance_loader = ApplianceConfigLoader(config_loader=config)
-    cm_config = appliance_loader.get_appliance(cm_appliance)
-    if not cm_config:
-        logger.error(f"✗ Appliance '{cm_appliance}' not found")
-        return False
-
-    cm_host = cm_config.get('ip')
-    cm_type = cm_config.get('type')
-    cm_prompt = appliance_loader.get_default_prompt(cm_type, configured=True) if cm_type else r">"
-
-    client = ApplianceClient(host=cm_host, user="cli", password=cli_pwd, prompt_regex=cm_prompt,
+    client = ApplianceClient(host=params['host'], user=params['user'], password=params['password'],
+                             prompt_regex=params['prompt_regex'],
                              initial_pattern=None, timeout=300, strip_ansi=True, debug=debug)
     if not client.connect():
         logger.error(f"✗ Failed to connect to {cm_appliance}")

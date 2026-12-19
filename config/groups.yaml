@@ -1040,6 +1040,10 @@ groups:
         module: tasks.uc_labs
         description: "Create UC credential oracle_container_sauropod"
         args:
+          cm_appliance: "cm"
+          credential_name: "oracle_container_sauropod"
+          credential_type: "JDBC Credentials"
+          cred_username: "guardium"
           debug: true
 
       - name: register_kafka_cluster
@@ -1047,7 +1051,13 @@ groups:
         module: tasks.uc_labs
         description: "Register Kafka cluster via REST API"
         args:
+          cm_appliance: "cm"
+          cluster_name: "kafka_cluster_1"
+          member_list: "kafka1.demo.guardium"
+          apply_cruise_control: false
           stabilize_seconds: 180
+          max_attempts: 10
+          retry_delay: 60
           debug: true
 
       - name: import_uc_profile
@@ -1061,6 +1071,8 @@ groups:
           update_mode: true
           test_connections: false
           wait_seconds: 30
+          max_attempts: 5
+          retry_delay: 60
           debug: true
 
       - name: test_uc_profile_connection
@@ -1077,6 +1089,9 @@ groups:
         module: tasks.uc_labs
         description: "Install UC profile on coll1 via universal_connector_bulk_install"
         args:
+          cm_appliance: "cm"
+          profile_names: "oracle_21_container_sauropod"
+          bulk_install_hosts: "coll1.demo.guardium"
           debug: true
 
   policies_reports_part1:
