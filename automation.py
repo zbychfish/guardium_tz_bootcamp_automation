@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent / "tasks"))
 from core.state_manager import StateManager
 from core.config_loader import ConfigLoader
 from core.group_manager import GroupManager
-from core.logger import setup_logger, clean_log_dir
+from core.logger import setup_logger
 
 
 class AutomationOrchestrator:
@@ -506,9 +506,8 @@ def main():
     
     args = parser.parse_args()
 
-    log_to_file = bool(args.stage or args.groups)
-    if log_to_file:
-        clean_log_dir()
+    log_to_file = not (args.reset or args.list_groups or args.remove_stage or args.complete_stage
+                       or args.status or args.continue_mode)
     
     # Initialize orchestrator
     try:

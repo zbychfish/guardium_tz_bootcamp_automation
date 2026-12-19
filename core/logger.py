@@ -8,8 +8,8 @@ Provides centralized logging configuration for the automation framework
 import logging
 import shutil
 import sys
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from datetime import datetime
 from typing import Optional
 
 
@@ -26,7 +26,8 @@ def setup_logger(
     log_file: Optional[str] = None,
     level: int = logging.INFO,
     log_dir: str = "logs",
-    to_file: bool = True
+    to_file: bool = True,
+    max_logs: int = 5
 ) -> logging.Logger:
     """
     Set up and configure a logger instance.
@@ -68,14 +69,17 @@ def setup_logger(
         log_path.mkdir(parents=True, exist_ok=True)
         
         if log_file is None:
-            # Generate log file name with timestamp
-            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-            log_file = f"automation_{timestamp}.log"
+            log_file = "automation.log"
         
-        file_handler = logging.FileHandler(
+        file_handler = RotatingFileHandler(
             log_path / log_file,
-            encoding='utf-8'
+            maxBytes=0,
+            backupCount=max_logs - 1,
+            encoding='utf-8',
+            delay=True
         )
+        if (log_path / log_file).exists():
+            file_handler.doRollover()
         file_handler.setLevel(level)
         file_handler.setFormatter(detailed_formatter)
         logger.addHandler(file_handler)
