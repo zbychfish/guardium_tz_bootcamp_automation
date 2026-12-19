@@ -899,8 +899,15 @@ groups:
           appliance_name: "cm"
           collector_name: "coll1"
           gim_installer_filename: "guard-bundle-GIM-12.x.p103_r125006_main_1-rhel-8-linux-x86_64.gim.sh"
+          gim_source_dir: "/opt/guardium_tz_bootcamp_automation/upload/source_files/agents/shell"
           module: "BUNDLE-STAP"
           module_version: "12.x.p103_r125006_1"
+          use_tls: "1"
+          statistics: "-3"
+          ssh_username: "root"
+          ssh_port: 2223
+          remote_lab_dir: "/opt/lab_files"
+          gim_dir: "/opt/guardium"
           debug: false
 
       - name: enable_atap_for_oracle
@@ -908,6 +915,14 @@ groups:
         module: tasks.agent_labs
         description: "Enable ATAP for Oracle on sauropod"
         args:
+          ssh_username: "root"
+          ssh_port: 2223
+          guardctl_path: "/opt/guardium/modules/ATAP/current/files/bin/guardctl"
+          db_instance: "ORCLCDB"
+          db_user: "oracle"
+          db_home: "/u01/app/oracle/product/21c/dbhome_1/"
+          db_base: "/home/oracle"
+          db_version: "21"
           debug: false
 
       - name: deploy_etap_for_oracle
@@ -933,6 +948,16 @@ groups:
           etap_image: "icr.io/guardium/guardium_external_s-tap"
           ssh_port: 2223
           ssh_username: "root"
+          container_name: "oracle-etap"
+          db_type: "oracle"
+          db_port: "1522"
+          publish_port: "63334"
+          tenant_id: "ORACLEETAP"
+          proxy_group_uuid: "7a2f91bc-d83e-41c5-a6f9-12047ae58b32"
+          csr_filename: "etap2.csr"
+          cert_filename: "etap2.pem"
+          token_filename: "oracle_etap_token.txt"
+          firewall_ports: [1521, 1522, 63334]
           debug: false
 
       - name: setup_stap_with_oua_on_sauropod
@@ -944,6 +969,20 @@ groups:
           collector_name: "coll1"
           instantclient_rpm: "oracle-instantclient-basic-21.1.0.0.0-1.x86_64.rpm"
           instantclient_source_dir: "/opt/guardium_tz_bootcamp_automation/upload/source_files/oracle"
+          ssh_username: "root"
+          ssh_port: 2223
+          remote_lab_dir: "/opt/lab_files"
+          tnsnames_dir: "/usr/lib/oracle/21/client64/lib/network/admin"
+          instantclient_lib_dir: "/usr/lib/oracle/21/client64/lib"
+          stap_dir: "/opt/guardium/modules/STAP/current"
+          dbtraffic_dir: "/opt/guardium_tz_bootcamp_automation/upload/guardium_notes_dbtraffic"
+          dbtraffic_config: "config/oracle_container_sauropod.yaml"
+          oracle_host: "sauropod.gdemo.com"
+          oracle_port: 1522
+          oracle_service: "ORCLPDB1"
+          secadmin_user: "secadmin"
+          guardium_user: "guardium"
+          api_delay: 60
           debug: false
 
       - name: setup_oua_audit_policy_on_sauropod
@@ -951,6 +990,9 @@ groups:
         module: tasks.agent_labs
         description: "Create GAME_APP audit policy and scheduler job as secadmin in Oracle on sauropod"
         args:
+          oracle_port: 1522
+          oracle_service: "ORCLPDB1"
+          secadmin_user: "secadmin"
           debug: false
 
       - name: import_oracle_dashboard
@@ -967,6 +1009,13 @@ groups:
         module: tasks.etap_labs
         description: "Stop and disable mysqld, mysql-etap, oracle-etap on raptor"
         args:
+          services:
+            - name: "mysqld"
+              actions: ["stop", "disable"]
+            - name: "mysql-etap"
+              actions: ["stop", "mask"]
+            - name: "oracle-etap"
+              actions: ["stop", "mask"]
           debug: false
 
   oracle_lab_uc2:

@@ -514,6 +514,16 @@ def deploy_etap_for_oracle_container_on_sauropod(
     etap_image: str,
     ssh_port: int,
     ssh_username: str,
+    container_name: str,
+    db_type: str,
+    db_port: str,
+    publish_port: str,
+    tenant_id: str,
+    proxy_group_uuid: str,
+    csr_filename: str,
+    cert_filename: str,
+    token_filename: str,
+    firewall_ports: list,
     debug: bool = False) -> bool:
 
     _header(logger, "DEPLOY ETAP FOR ORACLE CONTAINER (SAUROPOD)")
@@ -549,8 +559,8 @@ def deploy_etap_for_oracle_container_on_sauropod(
         config=config, logger=logger, debug=debug,
         collector_appliance=collector_appliance,
         ca_dir=ca_dir, ca_key_path=ca_key_path, ca_cert_path=ca_cert_path,
-        csr_filename="etap2.csr", cert_filename="etap2.pem",
-        token_filename="oracle_etap_token.txt",
+        csr_filename=csr_filename, cert_filename=cert_filename,
+        token_filename=token_filename,
         etap_alias=etap_alias, etap_common_name=etap_common_name, etap_san1=etap_san1,
         etap_organizational_unit=etap_organizational_unit, etap_organization=etap_organization,
         etap_country=etap_country, etap_encryption_algorithm=etap_encryption_algorithm,
@@ -560,7 +570,7 @@ def deploy_etap_for_oracle_container_on_sauropod(
     ):
         return False
 
-    etap_token = _load_etap_secret(os.path.join(ca_dir, "oracle_etap_token.txt"), logger)
+    etap_token = _load_etap_secret(os.path.join(ca_dir, token_filename), logger)
     if not etap_token:
         return False
 
@@ -570,29 +580,26 @@ def deploy_etap_for_oracle_container_on_sauropod(
         logger.error("✗ failed to connect to sauropod")
         return False
     try:
-        for port in ("1521", "1522", "63334"):
-            if not _open_firewall_port(port, logger, ssh=ssh):
+        for port in firewall_ports:
+            if not _open_firewall_port(str(port), logger, ssh=ssh):
                 return False
     finally:
         ssh.disconnect()
 
     return _deploy_etap_container(
         config=config, logger=logger, verbose=verbose,
-        container_name="oracle-etap", db_type="oracle", db_port="1522", publish_port="63334",
-        tenant_id="ORACLEETAP", proxy_group_uuid="7a2f91bc-d83e-41c5-a6f9-12047ae58b32",
+        container_name=container_name, db_type=db_type, db_port=db_port, publish_port=publish_port,
+        tenant_id=tenant_id, proxy_group_uuid=proxy_group_uuid,
         collector_ip=collector_ip, db_host_ip=sauropod_ip,
         etap_version=etap_version, etap_token=etap_token, etap_image=etap_image
     )
 
-def stop_oracle_lab_services(config, logger, verbose: bool = False, **kwargs) -> bool:
+def stop_oracle_lab_services(config, logger, verbose: bool = False, *, services: list, **kwargs) -> bool:
     _header(logger, "STOP ORACLE LAB SERVICES")
 
-    for svc, actions in [
-        ("mysqld",      ("stop", "disable")),
-        ("mysql-etap",  ("stop", "mask")),
-        ("oracle-etap", ("stop", "mask")),
-    ]:
-        for action in actions:
+    for entry in services:
+        svc = entry['name']
+        for action in entry['actions']:
             logger.info(f"➜ systemctl {action} {svc}")
             result = execute_local_command(f"systemctl {action} {svc}", logger=logger, verbose=verbose)
             if result['rc'] != 0:

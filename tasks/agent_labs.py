@@ -22,13 +22,6 @@ def _header(logger, title: str) -> None:
     logger.info(title)
     logger.info("=" * 60)
 
-def _require(logger, **kwargs) -> bool:
-    for name, value in kwargs.items():
-        if not value:
-            logger.error(f"{name} is required")
-            return False
-    return True
-
 def _get_pwd(config, logger) -> Optional[str]:
     try:
         return get_wallet_secret(config, 'pwd')
@@ -511,20 +504,21 @@ def install_stap_on_sauropod(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: Optional[str] = None,
-    collector_name: Optional[str] = None,
-    client_ip: Optional[str] = None,
-    gim_installer_filename: str = "guard-bundle-GIM-12.2.2.0_r123489_v12_x_1-rhel-8-linux-x86_64.gim.sh",
-    gim_source_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/agents/shell",
-    module: str = "BUNDLE-STAP",
-    module_version: str = "12.2.2.0_r123489_3",
-    use_tls: str = "1",
-    statistics: str = "-3",
+    *,
+    appliance_name: str,
+    collector_name: str,
+    gim_installer_filename: str,
+    gim_source_dir: str,
+    module: str,
+    module_version: str,
+    use_tls: str,
+    statistics: str,
+    ssh_username: str,
+    ssh_port: int,
+    remote_lab_dir: str,
+    gim_dir: str,
     debug: bool = False,
     **kwargs) -> bool:
-
-    if not _require(logger, appliance_name=appliance_name, collector_name=collector_name):
-        return False
 
     _header(logger, "INSTALL STAP ON SAUROPOD")
 
@@ -533,17 +527,13 @@ def install_stap_on_sauropod(
         logger.error("sauropod IP not found in machines config")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-
-    root_password = config.get_custom_variable('pwd')
-    if not root_password:
-        logger.error("pwd not found in custom_variables")
+    try:
+        root_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
-    if not client_ip:
-        client_ip = sauropod_ip
+    client_ip = sauropod_ip
 
     collector_config = ApplianceConfigLoader(config_loader=config).get_appliance(collector_name)
     if not collector_config:
@@ -557,10 +547,9 @@ def install_stap_on_sauropod(
     logger.info(f"  sauropod={sauropod_ip}:{ssh_port}  sqlguard={sqlguard_ip}")
 
     gim_local_path = f"{gim_source_dir}/{gim_installer_filename}"
-    remote_lab_dir = "/opt/lab_files"
     remote_installer_path = f"{remote_lab_dir}/{gim_installer_filename}"
 
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=root_password, port=ssh_port, timeout=60)
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username, port=ssh_port, timeout=60)
     try:
         logger.info("➜ connect to sauropod")
         if not ssh.connect():
@@ -583,7 +572,7 @@ def install_stap_on_sauropod(
         if result['rc'] != 0:
             logger.warning(f"⚠ chmod +x failed: {result['stderr']}")
 
-        install_cmd = f"cd {remote_lab_dir} && ./{gim_installer_filename} -- --dir /opt/guardium --tapip {sauropod_ip} --sqlguardip cm -q"
+        install_cmd = f"cd {remote_lab_dir} && ./{gim_installer_filename} -- --dir {gim_dir} --tapip {sauropod_ip} --sqlguardip cm -q"
         logger.info(f"➜ {install_cmd}")
         result = ssh.execute_command(install_cmd, timeout=300, print_output=verbose)
         if result['rc'] != 0:
@@ -639,6 +628,15 @@ def enable_atap_for_oracle(
     config,
     logger,
     verbose: bool = False,
+    *,
+    ssh_username: str,
+    ssh_port: int,
+    guardctl_path: str,
+    db_instance: str,
+    db_user: str,
+    db_home: str,
+    db_base: str,
+    db_version: str,
     debug: bool = False,
     **kwargs) -> bool:
     
@@ -649,17 +647,8 @@ def enable_atap_for_oracle(
         logger.error("sauropod IP not found in machines config")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-
-    root_password = config.get_custom_variable('pwd')
-    if not root_password:
-        logger.error("pwd not found in custom_variables")
-        return False
-
-    guardctl = "/opt/guardium/modules/ATAP/current/files/bin/guardctl"
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=root_password, port=ssh_port, timeout=60)
+    guardctl = guardctl_path
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username, port=ssh_port, timeout=60)
     try:
         logger.info(f"➜ connect to sauropod ({sauropod_ip}:{ssh_port})")
         if not ssh.connect():
@@ -670,9 +659,9 @@ def enable_atap_for_oracle(
         for cmd, desc, warn_only in [
             ("su - oracle -c 'lsnrctl stop'", "lsnrctl stop", True),
             ('su - oracle -c "echo -e \'shutdown immediate;\\nexit\' | sqlplus / as sysdba"', "sqlplus shutdown immediate", False),
-            (f"{guardctl} authorize-user oracle", "guardctl authorize-user oracle", False),
-            (f"{guardctl} --db-type=oracle --db-instance=ORCLCDB --db_user=oracle --db_home=/u01/app/oracle/product/21c/dbhome_1/ --db_base=/home/oracle --db_version=21 store-conf", "guardctl store-conf", False),
-            (f"{guardctl} --db-type=oracle --db-instance=ORCLCDB activate", "guardctl activate", False),
+            (f"{guardctl} authorize-user {db_user}", f"guardctl authorize-user {db_user}", False),
+            (f"{guardctl} --db-type=oracle --db-instance={db_instance} --db_user={db_user} --db_home={db_home} --db_base={db_base} --db_version={db_version} store-conf", "guardctl store-conf", False),
+            (f"{guardctl} --db-type=oracle --db-instance={db_instance} activate", "guardctl activate", False),
             ('su - oracle -c "echo -e \'startup\\nexit\' | sqlplus / as sysdba"', "sqlplus startup", False),
             ("su - oracle -c 'lsnrctl start'", "lsnrctl start", True),
         ]:
@@ -700,21 +689,32 @@ def setup_stap_with_oua_on_sauropod(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: str = "cm",
-    collector_name: str = "coll1",
-    guardium_password: Optional[str] = None,
-    instantclient_rpm: Optional[str] = None,
-    instantclient_source_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/oracle",
+    *,
+    appliance_name: str,
+    collector_name: str,
+    instantclient_rpm: str,
+    instantclient_source_dir: str,
+    ssh_username: str,
+    ssh_port: int,
+    remote_lab_dir: str,
+    tnsnames_dir: str,
+    instantclient_lib_dir: str,
+    stap_dir: str,
+    dbtraffic_dir: str,
+    dbtraffic_config: str,
+    oracle_host: str,
+    oracle_port: int,
+    oracle_service: str,
+    secadmin_user: str,
+    guardium_user: str,
+    api_delay: int,
     debug: bool = False,
     **kwargs) -> bool:
 
-    if not _require(logger, instantclient_rpm=instantclient_rpm):
-        return False
-
-    if not guardium_password:
-        guardium_password = config.get_custom_variable('simple_pwd')
-    if not guardium_password:
-        logger.error("guardium_password not provided and 'simple_pwd' not found in custom_variables")
+    try:
+        guardium_password = get_wallet_secret(config, 'simple_pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'simple_pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     _header(logger, "SETUP STAP WITH OUA ON SAUROPOD")
@@ -724,9 +724,10 @@ def setup_stap_with_oua_on_sauropod(
         logger.error("sauropod IP not found in machines config")
         return False
 
-    root_password = config.get_custom_variable('pwd')
-    if not root_password:
-        logger.error("pwd not found in custom_variables")
+    try:
+        root_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     collector_config = ApplianceConfigLoader(config_loader=config).get_appliance(collector_name)
@@ -738,26 +739,21 @@ def setup_stap_with_oua_on_sauropod(
         logger.error(f"collector '{collector_name}' has no IP configured")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-
-    remote_lab_dir = "/opt/lab_files"
     local_rpm = f"{instantclient_source_dir}/{instantclient_rpm}"
     remote_rpm = f"{remote_lab_dir}/{instantclient_rpm}"
 
-    tnsnames_content = """\
-ORCLPDB1 =
+    tnsnames_content = f"""\
+{oracle_service} =
   (DESCRIPTION =
-    (ADDRESS = (PROTOCOL = TCP)(HOST = sauropod.gdemo.com)(PORT = 1522))
+    (ADDRESS = (PROTOCOL = TCP)(HOST = {oracle_host})(PORT = {oracle_port}))
     (CONNECT_DATA =
       (SERVER = DEDICATED)
-      (SERVICE_NAME = ORCLPDB1)
+      (SERVICE_NAME = {oracle_service})
     )
   )"""
 
     # Step 1: Install Oracle Instant Client and configure tnsnames.ora
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=root_password, port=ssh_port, timeout=60)
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username, port=ssh_port, timeout=60)
     try:
         logger.info("➜ connect to sauropod")
         if not ssh.connect():
@@ -780,7 +776,6 @@ ORCLPDB1 =
             return False
         logger.info("✓ Oracle Instant Client installed")
 
-        tnsnames_dir = "/usr/lib/oracle/21/client64/lib/network/admin"
         result = ssh.execute_command(f"mkdir -p {tnsnames_dir}", print_output=verbose)
         if result['rc'] != 0:
             logger.error(f"✗ mkdir tnsnames dir failed: {result['stderr']}")
@@ -801,10 +796,9 @@ ORCLPDB1 =
         ssh.disconnect()
 
     # Step 2: Create game schema via guardium-notes-dbtraffic
-    dbtraffic_dir = "/opt/guardium_tz_bootcamp_automation/upload/guardium_notes_dbtraffic"
     logger.info("➜ guardium-notes-dbtraffic rebuild oracle_container_sauropod")
     result = execute_local_command(
-        f"cd {dbtraffic_dir} && source venv/bin/activate && guardium-notes-dbtraffic --config config/oracle_container_sauropod.yaml rebuild",
+        f"cd {dbtraffic_dir} && source venv/bin/activate && guardium-notes-dbtraffic --config {dbtraffic_config} rebuild",
         logger=logger, verbose=verbose
     )
     if result['rc'] != 0:
@@ -816,14 +810,14 @@ ORCLPDB1 =
     logger.info("➜ create secadmin and guardium Oracle users")
     try:
         import oracledb
-        conn = oracledb.connect(user="system", password=root_password, dsn=f"{sauropod_ip}:1522/ORCLPDB1")
+        conn = oracledb.connect(user="system", password=root_password, dsn=f"{sauropod_ip}:{oracle_port}/{oracle_service}")
         for sql in [
-            f'CREATE USER secadmin IDENTIFIED BY "{root_password}"',
-            f'CREATE USER guardium IDENTIFIED BY "{guardium_password}"',
-            "GRANT CONNECT, SELECT ANY DICTIONARY, SELECT_CATALOG_ROLE, AUDIT_ADMIN, CREATE PROCEDURE, DROP ANY PROCEDURE, AUDIT SYSTEM, AUDIT ANY, CREATE JOB TO SECADMIN",
-            "GRANT CONNECT, RESOURCE TO guardium",
-            "GRANT SELECT ANY DICTIONARY TO guardium",
-            r"BEGIN DBMS_NETWORK_ACL_ADMIN.APPEND_HOST_ACE(host => 'localhost', ace => xs$ace_type(privilege_list => xs$name_list('connect', 'resolve'), principal_name => 'guardium', principal_type => xs_acl.ptype_db)); END;",
+            f'CREATE USER {secadmin_user} IDENTIFIED BY "{root_password}"',
+            f'CREATE USER {guardium_user} IDENTIFIED BY "{guardium_password}"',
+            f"GRANT CONNECT, SELECT ANY DICTIONARY, SELECT_CATALOG_ROLE, AUDIT_ADMIN, CREATE PROCEDURE, DROP ANY PROCEDURE, AUDIT SYSTEM, AUDIT ANY, CREATE JOB TO {secadmin_user}",
+            f"GRANT CONNECT, RESOURCE TO {guardium_user}",
+            f"GRANT SELECT ANY DICTIONARY TO {guardium_user}",
+            f"BEGIN DBMS_NETWORK_ACL_ADMIN.APPEND_HOST_ACE(host => 'localhost', ace => xs$ace_type(privilege_list => xs$name_list('connect', 'resolve'), principal_name => '{guardium_user}', principal_type => xs_acl.ptype_db)); END;",
         ]:
             with conn.cursor() as cur:
                 cur.execute(sql)
@@ -837,7 +831,7 @@ ORCLPDB1 =
         return False
 
     # Step 4: Configure guard_tap.ini
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=root_password, port=ssh_port, timeout=60)
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username, port=ssh_port, timeout=60)
     try:
         logger.info("➜ connect to sauropod (guard_tap.ini)")
         if not ssh.connect():
@@ -846,9 +840,9 @@ ORCLPDB1 =
         logger.info("✓ connected")
 
         for cmd in [
-            "sed -i 's|^sqlc_properties_dir=.*|sqlc_properties_dir=/usr/lib/oracle/21/client64/lib/network/admin|' /opt/guardium/modules/STAP/current/guard_tap.ini",
-            "sed -i 's|^ld_library_paths=.*|ld_library_paths=/usr/lib/oracle/21/client64/lib|' /opt/guardium/modules/STAP/current/guard_tap.ini",
-            "/opt/guardium/modules/STAP/current/guard-config-update --restart STAP",
+            f"sed -i 's|^sqlc_properties_dir=.*|sqlc_properties_dir={tnsnames_dir}|' {stap_dir}/guard_tap.ini",
+            f"sed -i 's|^ld_library_paths=.*|ld_library_paths={instantclient_lib_dir}|' {stap_dir}/guard_tap.ini",
+            f"{stap_dir}/guard-config-update --restart STAP",
         ]:
             result = ssh.execute_command(cmd, timeout=60, print_output=verbose)
             if result['rc'] != 0:
@@ -869,15 +863,15 @@ ORCLPDB1 =
         api = create_guardium_api(config, logger, appliance_name)
         api.get_token(username='demo', password=root_password)
 
-        api.store_sql_credentials(password=guardium_password, username="guardium", stap_host=sauropod_ip, api_target_host=collector_ip)
+        api.store_sql_credentials(password=guardium_password, username=guardium_user, stap_host=sauropod_ip, api_target_host=collector_ip)
         logger.info("✓ SQL credentials stored")
 
-        time.sleep(60)
+        time.sleep(api_delay)
 
-        api.create_sql_configuration(db_type="Oracle", instance="ORCLPDB1", stap_host=sauropod_ip, username="guardium", api_target_host=collector_ip)
+        api.create_sql_configuration(db_type="Oracle", instance=oracle_service, stap_host=sauropod_ip, username=guardium_user, api_target_host=collector_ip)
         logger.info("✓ SQL configuration created")
 
-        time.sleep(60)
+        time.sleep(api_delay)
 
         api.gim_client_params(client_ip=sauropod_ip, param_name="STAP_ENABLED", param_value="0")
         api.gim_schedule_install(client_ip=sauropod_ip, date="now")
@@ -896,6 +890,10 @@ def setup_oua_audit_policy_on_sauropod(
     config,
     logger,
     verbose: bool = False,
+    *,
+    oracle_port: int,
+    oracle_service: str,
+    secadmin_user: str,
     debug: bool = False,
     **kwargs) -> bool:
 
@@ -906,14 +904,15 @@ def setup_oua_audit_policy_on_sauropod(
         logger.error("sauropod IP not found in machines config")
         return False
 
-    root_password = config.get_custom_variable('pwd')
-    if not root_password:
-        logger.error("pwd not found in custom_variables")
+    try:
+        root_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     try:
         import oracledb
-        conn = oracledb.connect(user="secadmin", password=root_password, dsn=f"{sauropod_ip}:1522/ORCLPDB1")
+        conn = oracledb.connect(user=secadmin_user, password=root_password, dsn=f"{sauropod_ip}:{oracle_port}/{oracle_service}")
         cur = conn.cursor()
 
         for ddl in ["NOAUDIT POLICY GAME_APP", "DROP AUDIT POLICY GAME_APP"]:
@@ -949,8 +948,9 @@ def import_oracle_dashboard(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: str = "cm",
-    definitions_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/",
+    *,
+    cm_appliance: str,
+    definitions_dir: str,
     debug: bool = False,
     **kwargs) -> bool:
     from core.guardium_rest_api import import_definitions_files
