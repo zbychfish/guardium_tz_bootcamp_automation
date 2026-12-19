@@ -469,6 +469,7 @@ groups:
           demo_user: "demo"
           gim_directory: "/opt/guardium_tz_bootcamp_automation/upload/source_files/agents/gim"
           gim_target_dir: "/var/dump"
+          shell_dir: "/opt/guardium_tz_bootcamp_automation/upload/source_files/agents/shell/"
           debug: false
       
   atap_lab:

@@ -9,6 +9,7 @@ from typing import Optional
 from core.logger import get_logger
 from core.appliance_config_loader import ApplianceConfigLoader
 from core.appliance_operations import copy_files_to_appliance, install_gim_module, _get_appliance_connection_params
+from core.creds_manager import get_wallet_secret
 from core.appliance_client import ApplianceClient
 from core.guardium_rest_api import create_guardium_api
 from core.ssh_client import SSHClient
@@ -29,10 +30,11 @@ def _require(logger, **kwargs) -> bool:
     return True
 
 def _get_pwd(config, logger) -> Optional[str]:
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("pwd not found in custom_variables")
-    return pwd
+    try:
+        return get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
+        return None
 
 def _get_api(config, logger, appliance_name: str):
     pwd = _get_pwd(config, logger)
@@ -75,19 +77,17 @@ def import_gim_modules(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: Optional[str] = None,
-    demo_user: str = "demo",
-    gim_directory: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/agents/gim",
-    gim_target_dir: str = "/var/dump",
+    *,
+    appliance_name: str,
+    demo_user: str,
+    gim_directory: str,
+    gim_target_dir: str,
+    shell_dir: str,
     debug: bool = False,
     **kwargs) -> bool:
 
-    if not _require(logger, appliance_name=appliance_name):
-        return False
-
     _header(logger, "IMPORT GIM MODULES")
 
-    shell_dir = "/opt/guardium_tz_bootcamp_automation/upload/source_files/agents/shell/"
     logger.info(f"➜ chmod +x {shell_dir}*")
     result = execute_local_command(f"chmod +x {shell_dir}*", logger=logger, verbose=verbose)
     if result['rc'] != 0:

@@ -1034,7 +1034,6 @@ def copy_files_to_appliance(
     file_pattern: str,
     target_dir: str,
     owner: str = "tomcat:tomcat",
-    cloudsupport_password: Optional[str] = None,
     debug: bool = False) -> bool:
 
     import os
@@ -1048,11 +1047,11 @@ def copy_files_to_appliance(
 
     host = params['host']
 
-    if not cloudsupport_password:
-        cloudsupport_password = config.get_custom_variable('cloudsupport_pwd')
-        if not cloudsupport_password:
-            logger.error(f"[{appliance_name}] cloudsupport_pwd not found in custom_variables")
-            return False
+    try:
+        cloudsupport_password = get_wallet_secret(config, 'cloudsupport_pwd')
+    except Exception as e:
+        logger.error(f"[{appliance_name}] ✗ Failed to get 'cloudsupport_pwd' from wallet: {type(e).__name__}: {e}")
+        return False
 
     if not os.path.exists(source_dir):
         logger.error(f"[{appliance_name}] source dir not found: {source_dir}")
@@ -1072,9 +1071,10 @@ def copy_files_to_appliance(
             logger.error(f"[{appliance_name}] raptor IP not found")
             return False
 
-        raptor_root_password = config.get_custom_variable('pwd')
-        if not raptor_root_password:
-            logger.error(f"[{appliance_name}] pwd not found in custom_variables")
+        try:
+            raptor_root_password = get_wallet_secret(config, 'pwd')
+        except Exception as e:
+            logger.error(f"[{appliance_name}] ✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
             return False
 
         ssh_port = config.config.get('ssh', {}).get('port', 22)
