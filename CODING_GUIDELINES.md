@@ -187,4 +187,50 @@ Before committing:
 - ☐ One task per file?
 - ☐ Imports from `core`?
 
+
+## 💬 Communication
+
+- Reply in Polish, briefly: 1 line summary + bullet points
+- Analysis first (no changes), then numbered proposals; execute only what the user selects
+
+## 🔐 Current Process: Passwords → KeePass Wallet (KDBX4)
+
+**Goal:** remove passwords from `machines_info.json` (`custom_variables`) and read them from the KeePass wallet. The wallet is opened with the `kek` password from `custom_variables`. Read via `get_wallet_secret(config, 'name')` from `core/creds_manager.py`. Also remove everything that allows passing a password manually or from outside.
+
+**Where to look** (grep `*.py` in `tasks/` and `core/`):
+- `config.get_custom_variable('pwd' | 'cli_pwd' | 'cloudsupport_pwd' | 'simple_pwd' | 'predefined_admin_gui_pwds' | 'shared_secret' | ...)`
+  - Exceptions that stay: `kek` (opens the wallet) and non-password values (e.g. `timezone`)
+- Other secrets in `custom_variables` (e.g. `s3_source_*`, `db2_lic`, `ibm_container_api_key`, `ssh_private_key`): report as a separate proposal, do NOT change without approval
+- Function parameters carrying secrets: `password`, `*_password`, `pwd`, `cloudsupport_password`, `demo_password`, `root_password`, `user`, `prompt_regex`
+- Shared helper `_get_appliance_connection_params` in `core/appliance_operations.py` (still has `user`/`password`/`prompt_regex`)
+- `config/groups.yaml` args passing passwords or `prompt_regex` - remove together with the function parameters
+- Note: `config.get_custom_variable()` reads ONLY `custom_variables` from `machines_info.json`; `config.get('...')` reads `config.yaml`
+
+**How to convert:**
+1. Password only from the wallet - no fallback, no overriding parameter:
+   ```python
+   try:
+       x = get_wallet_secret(config, 'key')
+   except Exception as e:
+       logger.error(f"✗ Failed to get 'key' from wallet: {type(e).__name__}: {e}")
+       return False
+   ```
+   Import: `from .creds_manager import get_wallet_secret` (in `core`) or from `core` (in `tasks`). Export in `core/__init__.py`
+2. Remove dead/redundant params (`user`, `password`, `prompt_regex`, `*_password`) and their `groups.yaml` usages; remove interactive prompts and manual password entry where possible
+3. SSH: `raptor`, `sauropod`, `ceratops` use the default key (no password); Guardium appliances (CM, collectors, appnode) use the wallet password (no key)
+4. Environment-dependent values (ports, dirs, names, versions, hosts) = required keyword-only params (`*, param: type`) from `groups.yaml` args; defaults only for behavior flags (`debug`, `use_private_ip`, ...)
+5. Renaming a function = change `function:` in `groups.yaml`
+6. Pass `verbose` through; shared code goes to `core/` with export in `core/__init__.py`
+
+**Working rules:**
+- Don't touch docs (README, comments), don't delete commented code, don't add docstrings
+- `groups.yaml` is edited by the user too - read its current state before every edit
+- `apply_diff` may apply partially - verify the result after editing; with multiple blocks in one file edit from the end of the file
+- Verification: temp script (PowerShell has no heredoc: `Set-Content _tmp_check.py $py; python _tmp_check.py; Remove-Item _tmp_check.py`). It iterates all groups in `groups.yaml` and checks: (a) function import (ignore playwright errors), (b) missing required keyword-only args (`miss`), (c) extra args (`extra`) if the function has no `**kwargs`. Expected: `BAD 0`. Always delete the temp file
+- Locally there is no `machines_info.json` nor `.kdbx`, so wallet reading CANNOT be tested - always state this in the summary, plus that stages were not run
+
+**Status:** done (active stages): `initial_preparation`, `database_preparations`, `setup_appliances`, `gim_lab`, `atap_lab`
+
+**On start of a new task:** read this file fully, apply it throughout, then reply briefly that you are ready and wait for instructions.
+
 # Made with Bob

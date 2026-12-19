@@ -78,10 +78,7 @@ def execute_on_appliances_async(
 def _get_appliance_connection_params(
     config,
     logger,
-    appliance_name: str,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    appliance_name: str) -> Optional[Dict[str, Any]]:
     
     if not appliance_name:
         logger.error("appliance_name is required")
@@ -104,8 +101,7 @@ def _get_appliance_connection_params(
         return None
     
     # Get user from config if not provided
-    if not user:
-        user = appliance_loader.get_default_user(appliance_type) if appliance_type else "cli"
+    user = appliance_loader.get_default_user(appliance_type) if appliance_type else "cli"
     
     # Validate user is not None
     if not user:
@@ -113,19 +109,17 @@ def _get_appliance_connection_params(
         return None
     
     # Get password from wallet if not provided
-    if not password:
-        try:
-            password = get_wallet_secret(config, 'cli_pwd')
-        except Exception as e:
-            logger.error(f"✗ Failed to get 'cli_pwd' from wallet: {type(e).__name__}: {e}")
-            return None
+    try:
+        password = get_wallet_secret(config, 'cli_pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'cli_pwd' from wallet: {type(e).__name__}: {e}")
+        return None
     
     # Get prompt regex from config if not provided
-    if not prompt_regex and appliance_type:
-        prompt_regex = appliance_loader.get_default_prompt(appliance_type, configured=False)
+    prompt_regex = appliance_loader.get_default_prompt(appliance_type, configured=False) if appliance_type else None
     
     if not prompt_regex:
-        logger.error(f"No prompt_regex provided and no default found for type '{appliance_type}'")
+        logger.error(f"No default prompt_regex found for type '{appliance_type}'")
         return None
     
     return {
@@ -232,9 +226,6 @@ def setup_appnode(
     config,
     logger,
     appliance_name: str,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
     debug: bool = True,
     retry_interval: int = 60,
     max_retries: int = 10,) -> bool:
@@ -243,7 +234,7 @@ def setup_appnode(
 
     _header(logger, f"SETUP APPNODE: {appliance_name}")
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
@@ -582,13 +573,10 @@ def set_timezone(
     logger,
     appliance_name: str,
     timezone: Optional[str] = None,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
     debug: bool = True) -> bool:
     import traceback
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
@@ -1334,13 +1322,10 @@ def get_patch_installation_order(
 
 def get_patch_order_numbers(
     logger,
-    patch_order_file: Optional[str] = None) -> Optional[List[str]]:
+    *,
+    patch_order_file: str) -> Optional[List[str]]:
 
     import os
-
-    if not patch_order_file:
-        logger.error("patch_order_file must be set in groups.yaml args")
-        return None
 
     if not os.path.exists(patch_order_file):
         logger.error(f"patch order file not found: {patch_order_file}")
@@ -1374,26 +1359,21 @@ def _map_patch_menu(menu_text: str) -> Dict[str, str]:
 def install_patch_on_appliance(
     config,
     logger,
+    verbose: bool = True,
+    *,
     appliance_name: str,
-    patch_selection: str,
-    reinstall_answer: str = "y",
-    user: Optional[str] = None,
-    password: Optional[str] = None,
+    patch_selection: Optional[str],
+    reinstall_answer: str,
     debug: bool = False,
-    patch_numbers: Optional[List[str]] = None,
-    check_interval: Optional[int] = None,
-    max_checks: Optional[int] = None,) -> bool:
+    patch_numbers: Optional[List[str]] = None) -> bool:
     
     import socket
 
     if not patch_selection and not patch_numbers:
         logger.error("patch_selection or patch_numbers is required")
         return False
-    if check_interval is None or max_checks is None:
-        logger.error("check_interval and max_checks must be set in groups.yaml args")
-        return False
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
@@ -1505,12 +1485,7 @@ def install_patch_on_appliance(
                         client.disconnect()
                         logger.info(f"[{appliance_name}] install command output:\n{buf_clean}")
                         logger.info(f"[{appliance_name}] ✓ patch install command completed")
-                        time.sleep(10)
-                        return monitor_patch_installation(
-                            config=config, logger=logger, appliance_name=appliance_name,
-                            patch_numbers=patch_numbers, check_interval=check_interval, max_checks=max_checks,
-                            user=user, password=password, debug=debug
-                        )
+                        return True
 
             except socket.timeout:
                 if time.time() - last_activity > 300:
@@ -1539,18 +1514,17 @@ def monitor_patch_installation(
     config,
     logger,
     verbose: bool = True,
-    appliance_name: str = "",
-    patch_numbers: Optional[List[str]] = None,
-    check_interval: int = 60,
-    max_checks: int = 60,
-    appear_interval: int = 0,
-    appear_max: int = 0,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
+    *,
+    appliance_name: str,
+    patch_numbers: Optional[List[str]],
+    check_interval: int,
+    max_checks: int,
+    appear_interval: int,
+    appear_max: int,
     debug: bool = False,
     **kwargs) -> bool:
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
@@ -1682,9 +1656,8 @@ def install_and_monitor_patches(
     reinstall_answer: str = "y",
     check_interval: int = 60,
     max_checks: int = 60,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    debug: bool = True) -> bool:
+    debug: bool = True,
+    verbose: bool = True) -> bool:
     
     import os
     import glob
@@ -1740,10 +1713,9 @@ def install_and_monitor_patches(
         patch_numbers = None
 
     if not install_patch_on_appliance(
-        config=config, logger=logger, appliance_name=appliance_name,
+        config=config, logger=logger, verbose=verbose, appliance_name=appliance_name,
         patch_selection=patch_selection, reinstall_answer=reinstall_answer,
-        user=user, password=password, debug=debug,
-        check_interval=check_interval, max_checks=max_checks
+        debug=debug
     ):
         return False
 
@@ -1751,9 +1723,9 @@ def install_and_monitor_patches(
     time.sleep(check_interval)
 
     if not monitor_patch_installation(
-        config=config, logger=logger, appliance_name=appliance_name,
+        config=config, logger=logger, verbose=verbose, appliance_name=appliance_name,
         patch_numbers=patch_numbers, check_interval=check_interval,
-        max_checks=max_checks, user=user, password=password, debug=False
+        max_checks=max_checks, appear_interval=0, appear_max=0, debug=False
     ):
         return False
 

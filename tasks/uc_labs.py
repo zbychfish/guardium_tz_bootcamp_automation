@@ -120,9 +120,6 @@ def setup_kafka_node(
     logger,
     verbose: bool = False,
     appliance_name: Optional[str] = None,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
     retry_interval: Optional[int] = None,
     max_retries: Optional[int] = None,
     wait_seconds: Optional[int] = None,
@@ -135,7 +132,7 @@ def setup_kafka_node(
         logger.error("✗ appliance_name, retry_interval, max_retries, and wait_seconds must be set in groups.yaml args")
         return False
 
-    params = _get_appliance_connection_params(config, logger, appliance_name, user, password, prompt_regex)
+    params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 

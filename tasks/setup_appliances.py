@@ -369,9 +369,6 @@ def initial_collector_settings(
     logger,
     verbose: bool = True,
     collector_name: Optional[str] = None,
-    user: Optional[str] = None,
-    password: Optional[str] = None,
-    prompt_regex: Optional[str] = None,
     debug: bool = False,
     **kwargs) -> bool:
     import traceback
@@ -393,7 +390,7 @@ def initial_collector_settings(
         logger.error(f"[{collector_name}] not a collector (type: {collector_config.get('type')})")
         return False
 
-    params = _get_appliance_connection_params(config, logger, collector_name, user, password, prompt_regex)
+    params = _get_appliance_connection_params(config, logger, collector_name)
     if not params:
         return False
 
@@ -872,6 +869,7 @@ def install_and_monitor_patches_all(
         operation_name="install_and_monitor_patches",
         logger=logger,
         config=config,
+        verbose=verbose,
         patch_selection=patch_selection,
         reinstall_answer=reinstall_answer,
         check_interval=check_interval,
@@ -914,18 +912,13 @@ def install_patches_all(
     config,
     logger,
     verbose: bool = True,
-    reinstall_answer: str = "y",
+    *,
+    reinstall_answer: str,
+    patch_order_file: str,
     debug: bool = False,
-    patch_order_file: str = None,
-    check_interval: int = None,
-    max_checks: int = None,
     **kwargs) -> bool:
 
     _header(logger, "INSTALL PATCHES ON ALL APPLIANCES (initiation only)")
-
-    if not patch_order_file or check_interval is None or max_checks is None:
-        logger.error("✗ patch_order_file, check_interval and max_checks must be set in groups.yaml args")
-        return False
 
     all_appliances = _get_all_appliances(config, logger)
     if not all_appliances:
@@ -945,11 +938,10 @@ def install_patches_all(
         operation_name="install_patch_on_appliance",
         logger=logger,
         config=config,
+        verbose=verbose,
         patch_selection=None,
         patch_numbers=patch_numbers,
         reinstall_answer=reinstall_answer,
-        check_interval=check_interval,
-        max_checks=max_checks,
         debug=debug
     )
 
@@ -961,19 +953,16 @@ def monitor_patches_all(
     config,
     logger,
     verbose: bool = True,
-    check_interval: int = None,
-    max_checks: int = None,
-    appear_interval: int = None,
-    appear_max: int = None,
+    *,
+    check_interval: int,
+    max_checks: int,
+    appear_interval: int,
+    appear_max: int,
+    patch_order_file: str,
     debug: bool = False,
-    patch_order_file: str = None,
     **kwargs) -> bool:
 
     _header(logger, "MONITOR PATCHES ON ALL APPLIANCES")
-
-    if check_interval is None or max_checks is None or not patch_order_file:
-        logger.error("✗ check_interval, max_checks and patch_order_file must be set in groups.yaml args")
-        return False
 
     all_appliances = _get_all_appliances(config, logger)
     if not all_appliances:
@@ -996,11 +985,12 @@ def monitor_patches_all(
         operation_name="monitor_patch_installation",
         logger=logger,
         config=config,
+        verbose=verbose,
         patch_numbers=patch_numbers,
         check_interval=check_interval,
         max_checks=max_checks,
-        appear_interval=appear_interval or 0,
-        appear_max=appear_max or 0,
+        appear_interval=appear_interval,
+        appear_max=appear_max,
         debug=debug
     )
 
@@ -1059,9 +1049,10 @@ def install_patch_on_appliance_single(
             return False
 
         host = params['host']
-        cloudsupport_pwd = config.get_custom_variable('cloudsupport_pwd')
-        if not cloudsupport_pwd:
-            logger.error("cloudsupport_pwd not found in custom_variables")
+        try:
+            cloudsupport_pwd = get_wallet_secret(config, 'cloudsupport_pwd')
+        except Exception as e:
+            logger.error(f"✗ Failed to get 'cloudsupport_pwd' from wallet: {type(e).__name__}: {e}")
             return False
 
         try:
@@ -1086,16 +1077,30 @@ def install_patch_on_appliance_single(
             logger.error(f"Patch '{sig_name}' not found in list: {entries}")
             return False
 
-    return core_install(
+    if not core_install(
         config=config,
         logger=logger,
+        verbose=verbose,
         appliance_name=appliance_name,
         patch_selection=patch_selection,
         reinstall_answer=reinstall_answer,
         debug=debug,
         patch_numbers=patch_numbers,
+    ):
+        return False
+
+    time.sleep(10)
+    return monitor_patch_installation(
+        config=config,
+        logger=logger,
+        verbose=verbose,
+        appliance_name=appliance_name,
+        patch_numbers=patch_numbers,
         check_interval=check_interval,
         max_checks=max_checks,
+        appear_interval=0,
+        appear_max=0,
+        debug=debug,
     )
 
 def copy_single_file_to_appliance_task(
