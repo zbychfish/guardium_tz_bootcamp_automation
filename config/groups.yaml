@@ -699,8 +699,12 @@ groups:
         module: tasks.windows_labs
         description: "Extract GIM-Installer zip on ceratops to C:\\bootcamp"
         args:
+          ceratops_machine: "ceratops"
+          ssh_username: "itzuser"
+          ssh_port: 2223
           zip_path: 'C:\bootcamp\zip\GIM-Installer-12.x.p102_r120204351_1.zip'
           dest_dir: 'C:\bootcamp\gim_unpacked'
+          extract_timeout: 120
           debug: false
 
       - name: install_gim_on_ceratops
@@ -708,8 +712,12 @@ groups:
         module: tasks.windows_labs
         description: "Run Setup.exe unattended to install GIM client on ceratops"
         args:
+          ceratops_machine: "ceratops"
+          ssh_username: "itzuser"
+          ssh_port: 2223
           setup_exe: 'C:\bootcamp\gim_unpacked\Setup.exe'
           appliance: "cm.demo.guardium"
+          setup_timeout: 300
           debug: false
 
       - name: install_winstap_on_ceratops
@@ -717,7 +725,14 @@ groups:
         module: tasks.windows_labs
         description: "Install WINSTAP module on ceratops via GIM API with WINSTAP_SQLGUARD_IP=coll1"
         args:
+          appliance_name: "cm"
+          collector_name: "coll1"
+          ceratops_machine: "ceratops"
+          module: "WINSTAP"
           module_version: "12.x.p102_r120204351_1"
+          sqlguard_param: "WINSTAP_SQLGUARD_IP"
+          gim_registration_delay: 60
+          installation_delay: 10
           debug: false
 
   va_basics:

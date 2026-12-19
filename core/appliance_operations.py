@@ -1743,7 +1743,8 @@ def install_gim_module(
     demo_user: str = "demo",
     monitor_installation: bool = True,
     installation_delay: int = 10,
-    debug: bool = False) -> bool:
+    debug: bool = False,
+    verbose: bool = True) -> bool:
     
     from core.guardium_rest_api import create_guardium_api
 

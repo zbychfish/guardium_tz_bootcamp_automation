@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-import os
-import tempfile
 import time
 import traceback
 from typing import Optional
@@ -27,37 +25,19 @@ def _require(logger, **kwargs) -> bool:
     return True
 
 
-def _ssh_ceratops(config, logger, ceratops_machine: str, ssh_username: str):
+def _ssh_ceratops(config, logger, ceratops_machine: str, ssh_username: str, ssh_port: int):
     """Return connected SSHClient to ceratops (key-auth) or None."""
     ceratops_ip = config.get_machine_ip(ceratops_machine, use_private=True)
     if not ceratops_ip:
         logger.error(f"✗ IP not found for machine: {ceratops_machine}")
-        return None, None
+        return None
 
-    ssh_private_key = config.get_custom_variable('ssh_private_key')
-    tmp_key_path = None
-    key_file = None
-
-    if ssh_private_key:
-        tmp_fd, tmp_key_path = tempfile.mkstemp(prefix="itz_key_", suffix=".pem")
-        try:
-            os.write(tmp_fd, ssh_private_key.encode())
-        finally:
-            os.close(tmp_fd)
-        os.chmod(tmp_key_path, 0o600)
-        key_file = tmp_key_path
-        logger.info("  Using SSH key from custom_variables")
-    else:
-        logger.info("  ⚠ No SSH key in custom_variables — using agent/default keys")
-
-    ssh = SSHClient(host=ceratops_ip, username=ssh_username, key_file=key_file, port=2223, timeout=30)
+    ssh = SSHClient(host=ceratops_ip, username=ssh_username, port=ssh_port, timeout=30)
     if not ssh.connect():
         logger.error(f"✗ Failed to connect to {ceratops_machine} ({ceratops_ip}) as {ssh_username}")
-        if tmp_key_path and os.path.exists(tmp_key_path):
-            os.remove(tmp_key_path)
-        return None, None
+        return None
 
-    return ssh, tmp_key_path
+    return ssh
 
 # ---------------------------------------------------------------------------
 
@@ -65,23 +45,26 @@ def extract_zip_on_ceratops(
     config,
     logger,
     verbose: bool = True,
-    ceratops_machine: str = "ceratops",
-    ssh_username: str = "itzuser",
-    zip_path: str = r'C:\bootcamp\zip\GIM-Installer-12.2_r120202259_1.zip',
-    dest_dir: str = r'C:\bootcamp',
+    *,
+    ceratops_machine: str,
+    ssh_username: str,
+    ssh_port: int,
+    zip_path: str,
+    dest_dir: str,
+    extract_timeout: int,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "EXTRACT ZIP ON CERATOPS")
 
-    ssh, tmp_key_path = _ssh_ceratops(config, logger, ceratops_machine, ssh_username)
+    ssh = _ssh_ceratops(config, logger, ceratops_machine, ssh_username, ssh_port)
     if ssh is None:
         return False
 
     try:
         cmd = f'powershell -Command "Expand-Archive -Path \'{zip_path}\' -DestinationPath \'{dest_dir}\' -Force"'
         logger.info(f"➜ Extracting {zip_path} → {dest_dir}")
-        result = ssh.execute_command(cmd, timeout=120, print_output=verbose)
+        result = ssh.execute_command(cmd, timeout=extract_timeout, print_output=verbose)
         if result['rc'] != 0:
             logger.error(f"✗ Extraction failed (rc={result['rc']}): {result['stderr'].strip() or result['stdout'].strip()}")
             return False
@@ -95,17 +78,18 @@ def extract_zip_on_ceratops(
         return False
     finally:
         ssh.disconnect()
-        if tmp_key_path and os.path.exists(tmp_key_path):
-            os.remove(tmp_key_path)
 
 def install_gim_on_ceratops(
     config,
     logger,
     verbose: bool = True,
-    ceratops_machine: str = "ceratops",
-    ssh_username: str = "itzuser",
-    setup_exe: str = r'C:\bootcamp\gim_unpacked\GIM_Client\Setup.exe',
-    appliance: str = "coll1.demo.guardium",
+    *,
+    ceratops_machine: str,
+    ssh_username: str,
+    ssh_port: int,
+    setup_exe: str,
+    appliance: str,
+    setup_timeout: int,
     local_ip: Optional[str] = None,
     debug: bool = False,
     **kwargs) -> bool:
@@ -120,14 +104,14 @@ def install_gim_on_ceratops(
     if not local_ip:
         local_ip = ceratops_ip
 
-    ssh, tmp_key_path = _ssh_ceratops(config, logger, ceratops_machine, ssh_username)
+    ssh = _ssh_ceratops(config, logger, ceratops_machine, ssh_username, ssh_port)
     if ssh is None:
         return False
 
     try:
         cmd = f'"{setup_exe}" -UNATTENDED -APPLIANCE {appliance} -LOCALIP {local_ip}'
         logger.info(f"➜ {cmd}")
-        result = ssh.execute_command(cmd, timeout=300, print_output=verbose)
+        result = ssh.execute_command(cmd, timeout=setup_timeout, print_output=verbose)
         if result['rc'] != 0:
             logger.error(f"✗ GIM installation failed (rc={result['rc']}): {result['stderr'].strip() or result['stdout'].strip()}")
             return False
@@ -141,30 +125,32 @@ def install_gim_on_ceratops(
         return False
     finally:
         ssh.disconnect()
-        if tmp_key_path and os.path.exists(tmp_key_path):
-            os.remove(tmp_key_path)
 
 def install_winstap_on_ceratops(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: str = "cm",
-    collector_name: str = "coll1",
+    *,
+    appliance_name: str,
+    collector_name: str,
+    ceratops_machine: str,
+    module: str,
+    module_version: str,
+    sqlguard_param: str,
+    gim_registration_delay: int,
+    installation_delay: int,
     client_ip: Optional[str] = None,
-    module: str = "WINSTAP",
-    module_version: str = "",
-    gim_registration_delay: int = 60,
     debug: bool = False,
     **kwargs) -> bool:
     
     _header(logger, "INSTALL WINSTAP ON CERATOPS")
 
     if not client_ip:
-        client_ip = config.get_machine_ip('ceratops', use_private=True)
+        client_ip = config.get_machine_ip(ceratops_machine, use_private=True)
         if not client_ip:
-            logger.error("client_ip not provided and ceratops not found in machines config")
+            logger.error(f"client_ip not provided and {ceratops_machine} not found in machines config")
             return False
-        logger.info(f"  Auto-detected ceratops IP: {client_ip}")
+        logger.info(f"  Auto-detected {ceratops_machine} IP: {client_ip}")
 
     loader = ApplianceConfigLoader(config_loader=config)
     collector_config = loader.get_appliance(collector_name)
@@ -177,7 +163,7 @@ def install_winstap_on_ceratops(
         logger.error(f"Collector '{collector_name}' has no IP address configured")
         return False
 
-    logger.info(f"  client IP (ceratops): {client_ip}")
+    logger.info(f"  client IP ({ceratops_machine}): {client_ip}")
     logger.info(f"  SQL Guard IP (collector '{collector_name}'): {sqlguard_ip}")
     logger.info(f"  module version: {module_version}")
 
@@ -191,8 +177,9 @@ def install_winstap_on_ceratops(
         client_ip=client_ip,
         module=module,
         module_version=module_version,
-        params={"WINSTAP_SQLGUARD_IP": sqlguard_ip},
+        params={sqlguard_param: sqlguard_ip},
         monitor_installation=True,
-        installation_delay=10,
+        installation_delay=installation_delay,
         debug=debug,
+        verbose=verbose,
     )
