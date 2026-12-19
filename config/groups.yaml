@@ -857,10 +857,12 @@ groups:
         module: tasks.fam_labs
         description: "Install FAMMONITOR module on ceratops via GIM API with FAMMONITOR_SQLGUARD_IP=coll1"
         args:
+          ceratops_machine: "ceratops"
           appliance_name: "cm"
           collector_name: "coll1"
           module: "FAMMONITOR"
           module_version: "12.2_r120202259_1"
+          installation_delay: 10
           debug: false
 
       - name: enable_fam_protect_privileged_on_raptor
@@ -868,6 +870,7 @@ groups:
         module: tasks.fam_labs
         description: "Set fam_protect_privileged=1 in guard_tap.ini and restart STAP on raptor"
         args:
+          stap_dir: "/opt/guardium/modules/STAP/current"
           debug: false
 
       - name: enable_fam_protect_privileged_on_ceratops
@@ -877,6 +880,9 @@ groups:
         args:
           ceratops_machine: "ceratops"
           ssh_username: "itzuser"
+          ssh_port: 2223
+          ini_file: 'C:\Program Files\IBM\Windows Fam Monitor\Bin\Guard_Tap.ini'
+          service_name: "IBM Guardium FAM for Windows"
           debug: false
 
   oracle_lab:

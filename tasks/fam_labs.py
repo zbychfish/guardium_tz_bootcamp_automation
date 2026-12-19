@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-import os
 import re
-import tempfile
 import time
 import traceback
-from typing import Optional
 
 from core.appliance_config_loader import ApplianceConfigLoader
+from core.creds_manager import get_wallet_secret
 from core.guardium_rest_api import create_guardium_api, import_definitions_files
 from core.logger import get_logger
 from core.ssh_client import SSHClient
@@ -21,9 +19,9 @@ def _header(logger, title: str) -> None:
     logger.info("=" * 60)
 
 
-def configure_fam_on_raptor(config, logger, verbose=True,
-                             cm_appliance: str = "cm",
-                             installation_delay: int = 10,
+def configure_fam_on_raptor(config, logger, verbose=True, *,
+                             cm_appliance: str,
+                             installation_delay: int,
                              debug: bool = False, **kwargs) -> bool:
     _header(logger, "CONFIGURE FAM ON RAPTOR")
 
@@ -32,9 +30,10 @@ def configure_fam_on_raptor(config, logger, verbose=True,
         logger.error("Raptor IP not found in machines config")
         return False
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("Password 'pwd' not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, cm_appliance)
@@ -86,9 +85,9 @@ def configure_fam_on_raptor(config, logger, verbose=True,
     return True
 
 
-def import_fam_policy(config, logger, verbose: bool = True,
-                      cm_appliance: str = "cm",
-                      definitions_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/",
+def import_fam_policy(config, logger, verbose: bool = True, *,
+                      cm_appliance: str,
+                      definitions_dir: str,
                       debug: bool = False, **kwargs) -> bool:
     _header(logger, "IMPORT FAM POLICY ON CM")
 
@@ -106,23 +105,22 @@ def import_fam_policy(config, logger, verbose: bool = True,
     return success
 
 
-def install_fammonitor_on_ceratops(config, logger, verbose=False,
-                                   appliance_name: str = "cm",
-                                   collector_name: str = "coll1",
-                                   client_ip: Optional[str] = None,
-                                   module: str = "FAMMONITOR",
-                                   module_version: str = "12.2_r120202259_1",
+def install_fammonitor_on_ceratops(config, logger, verbose=True, *,
+                                   ceratops_machine: str,
+                                   appliance_name: str,
+                                   collector_name: str,
+                                   module: str,
+                                   module_version: str,
+                                   installation_delay: int,
                                    debug: bool = False, **kwargs) -> bool:
     from core.appliance_operations import install_gim_module
 
     _header(logger, "INSTALL FAMMONITOR ON CERATOPS")
 
+    client_ip = config.get_machine_ip(ceratops_machine, use_private=True)
     if not client_ip:
-        client_ip = config.get_machine_ip('ceratops', use_private=True)
-        if not client_ip:
-            logger.error("client_ip not provided and ceratops not found in machines config")
-            return False
-        logger.info(f"Auto-detected ceratops IP: {client_ip}")
+        logger.error(f"✗ IP not found for machine: {ceratops_machine}")
+        return False
 
     appliance_loader = ApplianceConfigLoader(config_loader=config)
     collector_config = appliance_loader.get_appliance(collector_name)
@@ -148,19 +146,20 @@ def install_fammonitor_on_ceratops(config, logger, verbose=False,
         module_version=module_version,
         params={"FAMMONITOR_SQLGUARD_IP": sqlguard_ip},
         monitor_installation=True,
-        installation_delay=10,
-        debug=debug
+        installation_delay=installation_delay,
+        debug=debug,
+        verbose=verbose
     )
 
 
-def enable_fam_protect_privileged_on_raptor(config, logger, verbose=True, **kwargs) -> bool:
+def enable_fam_protect_privileged_on_raptor(config, logger, verbose=True, *, stap_dir: str, **kwargs) -> bool:
     from core.utils import execute_commands
 
     _header(logger, "ENABLE FAM PROTECT PRIVILEGED ON RAPTOR")
 
     commands = [
-        r"sed -i 's/^fam_protect_privileged[[:space:]]*=.*/fam_protect_privileged=1/' /opt/guardium/modules/STAP/current/guard_tap.ini",
-        "/opt/guardium/modules/STAP/current/guard-config-update --restart stap",
+        rf"sed -i 's/^fam_protect_privileged[[:space:]]*=.*/fam_protect_privileged=1/' {stap_dir}/guard_tap.ini",
+        f"{stap_dir}/guard-config-update --restart stap",
     ]
 
     if not execute_commands(commands, logger, verbose):
@@ -171,9 +170,12 @@ def enable_fam_protect_privileged_on_raptor(config, logger, verbose=True, **kwar
     return True
 
 
-def enable_fam_protect_privileged_on_ceratops(config, logger, verbose=True,
-                                               ceratops_machine: str = "ceratops",
-                                               ssh_username: str = "itzuser",
+def enable_fam_protect_privileged_on_ceratops(config, logger, verbose=True, *,
+                                               ceratops_machine: str,
+                                               ssh_username: str,
+                                               ssh_port: int,
+                                               ini_file: str,
+                                               service_name: str,
                                                debug: bool = False, **kwargs) -> bool:
     _header(logger, "ENABLE FAM PROTECT PRIVILEGED ON CERATOPS")
 
@@ -182,30 +184,11 @@ def enable_fam_protect_privileged_on_ceratops(config, logger, verbose=True,
         logger.error(f"✗ IP not found for machine: {ceratops_machine}")
         return False
 
-    ssh_private_key = config.get_custom_variable('ssh_private_key')
-    tmp_key_path = None
-    key_file = None
-
-    if ssh_private_key:
-        tmp_fd, tmp_key_path = tempfile.mkstemp(prefix="itz_key_", suffix=".pem")
-        try:
-            os.write(tmp_fd, ssh_private_key.encode())
-        finally:
-            os.close(tmp_fd)
-        os.chmod(tmp_key_path, 0o600)
-        key_file = tmp_key_path
-        logger.info("  Using SSH key from custom_variables")
-    else:
-        logger.info("  No SSH key in custom_variables — using agent/default keys")
-
-    ini_file = r'C:\Program Files\IBM\Windows Fam Monitor\Bin\Guard_Tap.ini'
-
     try:
         ssh = SSHClient(
             host=ceratops_ip,
             username=ssh_username,
-            key_file=key_file,
-            port=2223,
+            port=ssh_port,
             timeout=30
         )
         if not ssh.connect():
@@ -219,8 +202,8 @@ def enable_fam_protect_privileged_on_ceratops(config, logger, verbose=True,
                     'set FAM_PROTECT_PRIVILEGED=1 in Guard_Tap.ini'
                 ),
                 (
-                    'net stop "IBM Guardium FAM for Windows" && net start "IBM Guardium FAM for Windows"',
-                    'restart IBM Guardium FAM for Windows'
+                    f'net stop "{service_name}" && net start "{service_name}"',
+                    f'restart {service_name}'
                 ),
             ]
 
@@ -243,6 +226,3 @@ def enable_fam_protect_privileged_on_ceratops(config, logger, verbose=True,
         if debug:
             logger.error(traceback.format_exc())
         return False
-    finally:
-        if tmp_key_path and os.path.exists(tmp_key_path):
-            os.remove(tmp_key_path)
