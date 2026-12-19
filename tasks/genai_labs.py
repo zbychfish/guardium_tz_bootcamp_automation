@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 import traceback
+from pathlib import Path
 
 from core.appliance_client import ApplianceClient
-from core.appliance_config_loader import ApplianceConfigLoader
+from core.appliance_operations import _get_appliance_connection_params
 
 
 def _header(logger, title: str) -> None:
@@ -16,30 +17,24 @@ def create_gdp_mcp_api_key(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: str = "appnode2",
-    key_name: str = "gdp_mcp",
+    *,
+    appliance_name: str,
+    key_name: str,
+    key_file: str,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, f"CREATE API KEY: {key_name}")
 
-    loader = ApplianceConfigLoader(config_loader=config)
-    appliance_config = loader.get_appliance(appliance_name)
-    if not appliance_config:
-        logger.error(f"✗ Appliance '{appliance_name}' not found")
+    params = _get_appliance_connection_params(config, logger, appliance_name)
+    if not params:
         return False
 
-    cli_pwd = config.get_custom_variable('cli_pwd')
-    if not cli_pwd:
-        logger.error("✗ cli_pwd not found in custom_variables")
-        return False
-
-    appliance_type = appliance_config.get('type', 'appnode')
     client = ApplianceClient(
-        host=appliance_config.get('ip'),
-        user=loader.get_default_user(appliance_type),
-        password=cli_pwd,
-        prompt_regex=loader.get_default_prompt(appliance_type, configured=True),
+        host=params['host'],
+        user=params['user'],
+        password=params['password'],
+        prompt_regex=params['prompt_regex'],
         timeout=120,
         strip_ansi=True,
         debug=debug,
@@ -67,8 +62,8 @@ def create_gdp_mcp_api_key(
             return False
 
         logger.info(f"✓ API key created: {api_key[:10]}...")
-        key_file = config.config_file.parent.parent / ".genai_api_key"
-        key_file.write_text(api_key, encoding='utf-8')
+        key_path = Path(key_file)
+        key_path.write_text(api_key, encoding='utf-8')
         logger.info(f"✓ API key saved to: {key_file}")
         return True
 

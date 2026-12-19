@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+import os
 import time
 import traceback
 from typing import Dict, Any, List, Optional
@@ -257,9 +258,10 @@ def install_policy_on_collector(
     try:
         api = create_guardium_api(config, logger, appliance_name=cm_appliance)
 
-        accessmgr_password = config.get_custom_variable('predefined_admin_gui_pwds')
-        if not accessmgr_password:
-            logger.error("predefined_admin_gui_pwds not found in custom_variables")
+        try:
+            accessmgr_password = get_wallet_secret(config, 'predefined_admin_gui_pwds')
+        except Exception as e:
+            logger.error(f"✗ Failed to get 'predefined_admin_gui_pwds' from wallet: {type(e).__name__}: {e}")
             return False
 
         logger.info("➜ get_token accessmgr")
@@ -799,6 +801,7 @@ def prepare_appliances_for_patching_all(
     verbose: bool = True,
     *,
     patches_source_dir: str,
+    ssh_port: int,
     debug: bool = True,
     **kwargs) -> bool:
     _header(logger, "PREPARE ALL APPLIANCES FOR PATCHING")
@@ -825,6 +828,7 @@ def prepare_appliances_for_patching_all(
         logger=logger,
         config=config,
         patches_source_dir=patches_source_dir,
+        ssh_port=ssh_port,
         debug=debug
     )
 
@@ -1004,6 +1008,7 @@ def prepare_appliance_for_patching_single(
     *,
     appliance_name: str,
     patches_source_dir: str,
+    ssh_port: int,
     debug: bool = True,
     **kwargs) -> bool:
 
@@ -1012,6 +1017,7 @@ def prepare_appliance_for_patching_single(
         logger=logger,
         appliance_name=appliance_name,
         patches_source_dir=patches_source_dir,
+        ssh_port=ssh_port,
         debug=debug
     )
 
@@ -1019,26 +1025,19 @@ def install_patch_on_appliance_single(
     config,
     logger,
     verbose: bool = True,
-    appliance_name: Optional[str] = None,
+    *,
+    appliance_name: str,
+    reinstall_answer: str,
+    check_interval: int,
+    max_checks: int,
     patch_selection: Optional[str] = None,
     patch_filename: Optional[str] = None,
-    reinstall_answer: str = "y",
-    debug: bool = False,
     patch_numbers: Optional[List[str]] = None,
-    check_interval: Optional[int] = None,
-    max_checks: Optional[int] = None,
+    debug: bool = False,
     **kwargs) -> bool:
-
-    if not appliance_name:
-        logger.error("appliance_name is required")
-        return False
 
     if not patch_selection and not patch_filename and not patch_numbers:
         logger.error("patch_selection, patch_filename or patch_numbers is required")
-        return False
-
-    if check_interval is None or max_checks is None:
-        logger.error("check_interval and max_checks must be set in groups.yaml args")
         return False
 
     if not patch_selection and patch_filename:
@@ -1107,25 +1106,22 @@ def copy_single_file_to_appliance_task(
     config,
     logger,
     verbose: bool = True,
-    appliance_name: Optional[str] = None,
-    source_file_path: Optional[str] = None,
-    target_dir: str = "/var/IBM/Guardium/log/patches/",
-    owner: str = "tomcat:tomcat",
-    debug: bool = True,
+    *,
+    appliance_name: str,
+    source_file_path: str,
+    target_dir: str,
+    owner: str,
+    ssh_port: int,
+    debug: bool = False,
     **kwargs) -> bool:
 
-    if not appliance_name:
-        logger.error("appliance_name is required")
-        return False
-    if not source_file_path:
-        logger.error("source_file_path is required")
-        return False
     return copy_single_file_to_appliance(
         config=config, logger=logger,
         appliance_name=appliance_name,
         source_file_path=source_file_path,
         target_dir=target_dir,
         owner=owner,
+        ssh_port=ssh_port,
         debug=debug,
     )
 
@@ -1133,7 +1129,6 @@ def prepare_log_guard_dir_all(
     config,
     logger,
     verbose: bool = True,
-    cloudsupport_password: Optional[str] = None,
     debug: bool = False,
     **kwargs) -> bool:
     all_appliances = _get_all_appliances(config, logger)
@@ -1142,7 +1137,7 @@ def prepare_log_guard_dir_all(
     results, errors = execute_on_appliances_async(
         appliances=list(all_appliances.keys()), operation_func=prepare_log_guard_dir,
         operation_name="prepare_log_guard_dir", logger=logger,
-        config=config, cloudsupport_password=cloudsupport_password, debug=debug
+        config=config, debug=debug
     )
     return all(results.values())
 

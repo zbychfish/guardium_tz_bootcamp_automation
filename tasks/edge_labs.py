@@ -12,6 +12,7 @@ import paramiko
 from core.appliance_client import ApplianceClient
 from core.appliance_config_loader import ApplianceConfigLoader
 from core.appliance_operations import _get_appliance_connection_params
+from core.creds_manager import get_wallet_secret
 from core.guardium_rest_api import create_guardium_api, import_definitions_files
 from core.guardium_rest_api_v2 import create_guardium_api_v2
 from core.logger import get_logger
@@ -27,16 +28,17 @@ def _header(logger, title: str) -> None:
     logger.info("=" * 60)
 
 def install_edge_patch_via_api(config, logger, verbose=True,
-                               cm_appliance="cm",
-                               patch_filename=None,
-                               mode="local_only",
+                               *,
+                               cm_appliance: str,
+                               patch_filename: str,
+                               mode: str,
+                               show_patch_attempts: int,
+                               show_patch_first_timeout: int,
+                               show_patch_timeout: int,
+                               show_patch_retry_delay: int,
                                debug=False, **kwargs):
                                
     _header(logger, "INSTALL EDGE PATCH ON CM VIA REST API")
-
-    if not patch_filename:
-        logger.error("✗ patch_filename not set in groups.yaml args")
-        return False
 
     m = re.search(r'12\.0p(\d+)', os.path.basename(patch_filename))
     if not m:
@@ -66,28 +68,29 @@ def install_edge_patch_via_api(config, logger, verbose=True,
             cli.disconnect()
 
     patch_output = None
-    for attempt in range(1, 4):
-        timeout_secs = 600 if attempt == 1 else 300
-        logger.info(f"➜ show system patch available (attempt {attempt}/3, timeout={timeout_secs}s)...")
+    for attempt in range(1, show_patch_attempts + 1):
+        timeout_secs = show_patch_first_timeout if attempt == 1 else show_patch_timeout
+        logger.info(f"➜ show system patch available (attempt {attempt}/{show_patch_attempts}, timeout={timeout_secs}s)...")
         try:
             patch_output = _show_patch_available(timeout_secs)
             logger.info(f"Available patches:\n{patch_output}")
             logger.info("✓ Patches registered on CM")
             break
         except Exception as e:
-            if attempt < 3:
-                logger.warning(f"⚠ Attempt {attempt}/3 failed: {e} — retrying in 5 minutes...")
-                time.sleep(300)
+            if attempt < show_patch_attempts:
+                logger.warning(f"⚠ Attempt {attempt}/{show_patch_attempts} failed: {e} — retrying in {show_patch_retry_delay}s...")
+                time.sleep(show_patch_retry_delay)
             else:
-                logger.error(f"✗ CLI command failed after 3 attempts: {e}")
+                logger.error(f"✗ CLI command failed after {show_patch_attempts} attempts: {e}")
                 if debug:
                     logger.error(traceback.format_exc())
                 return False
 
     api = create_guardium_api(config, logger, cm_appliance)
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("Password 'pwd' not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
     api.get_token(username='demo', password=pwd)
 
@@ -112,16 +115,13 @@ def set_purge_age_period(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: str = "cm",
-    purge_age_period: int = None,
+    *,
+    cm_appliance: str,
+    purge_age_period: int,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "SET PURGE AGE PERIOD")
-
-    if purge_age_period is None:
-        logger.error("✗ purge_age_period not set in groups.yaml args")
-        return False
 
     params = _get_appliance_connection_params(config, logger, cm_appliance)
     if not params:
@@ -188,9 +188,10 @@ def register_edge_gateway(config, logger, verbose=True,
     logger.info(f"  name={name}, namespace={namespace}, exportsTo={exports_to}")
     logger.info(f"  storageclass_rw_once={storageclass_rw_once}, version={version}, deployProxy={deploy_proxy}")
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, cm_appliance)
@@ -222,16 +223,17 @@ def register_edge_gateway(config, logger, verbose=True,
     return True
 
 def register_edge_gateway_v2(config, logger, verbose=True,
-                             cm_appliance=None,
-                             edge_name=None,
-                             exports_to=None,
-                             namespace=None,
-                             version=None,
-                             sw_rw_once=None,
+                             *,
+                             cm_appliance: str,
+                             edge_name: str,
+                             exports_to: list,
+                             namespace: str,
+                             version: str,
+                             sw_rw_once: str,
+                             ingress_option: str,
                              cpu_limit=None,
                              mem_limit=None,
                              storage_limit=None,
-                             ingress_option=None,
                              backup_exports=None,
                              external_registry_name=None,
                              worker_nodes=None,
@@ -241,16 +243,13 @@ def register_edge_gateway_v2(config, logger, verbose=True,
 
     _header(logger, "REGISTER EDGE GATEWAY ON CM (API v2)")
 
-    if not cm_appliance or not edge_name:
-        logger.error("✗ cm_appliance and edge_name must be set in groups.yaml args")
-        return False
-
     logger.info(f"  edge_name={edge_name}, namespace={namespace}, exports_to={exports_to}")
     logger.info(f"  sw_rw_once={sw_rw_once}, version={version}, ingress_option={ingress_option}")
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api_v2(config, logger, cm_appliance)
@@ -286,9 +285,14 @@ def register_edge_gateway_v2(config, logger, verbose=True,
     return True
 
 def install_k3s_on_sauropod(config, logger, verbose=True,
-                            k3s_version=None,
-                            cm_appliance="cm",
-                            expected_pods=None, max_wait=None, check_interval=None,
+                            *,
+                            ssh_username: str,
+                            ssh_port: int,
+                            k3s_version: str,
+                            cm_appliance: str,
+                            sauropod_fqdn: str,
+                            cm_fqdn: str,
+                            expected_pods: int, max_wait: int, check_interval: int,
                             debug=False, **kwargs):
     _header(logger, "INSTALL K3S ON SAUROPOD")
 
@@ -307,16 +311,7 @@ def install_k3s_on_sauropod(config, logger, verbose=True,
         logger.error(f"Appliance '{cm_appliance}' has no IP")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-
-    root_password = config.get_custom_variable('pwd')
-    if not root_password:
-        logger.error("Root password (pwd) not found in custom_variables")
-        return False
-
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=root_password,
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username,
                     port=ssh_port, timeout=60)
     try:
         logger.info(f"Connecting to sauropod ({sauropod_ip}:{ssh_port})...")
@@ -359,9 +354,9 @@ def install_k3s_on_sauropod(config, logger, verbose=True,
         logger.info(f"➜ Patching CoreDNS (sauropod_ip={sauropod_ip}, cm_ip={cm_ip})...")
 
         node_hosts_value = (
-            f"{sauropod_ip} sauropod.demo.guardium\\n"
-            f"{cm_ip} cm.demo.guardium\\n"
-            f"{cm_ip} cm.demo.guardium.demo.guardium\\n"
+            f"{sauropod_ip} {sauropod_fqdn}\\n"
+            f"{cm_ip} {cm_fqdn}\\n"
+            f"{cm_ip} {cm_fqdn}.demo.guardium\\n"
         )
         corefile_value = (
             ".:53 {\\n"
@@ -373,8 +368,8 @@ def install_k3s_on_sauropod(config, logger, verbose=True,
             "        fallthrough in-addr.arpa ip6.arpa\\n"
             "    }\\n"
             "    hosts {\\n"
-            f"        {cm_ip} cm.demo.guardium\\n"
-            f"        {cm_ip} cm.demo.guardium.demo.guardium\\n"
+            f"        {cm_ip} {cm_fqdn}\\n"
+            f"        {cm_ip} {cm_fqdn}.demo.guardium\\n"
             "        fallthrough\\n"
             "    }\\n"
             "    prometheus :9153\\n"
@@ -423,25 +418,22 @@ def install_k3s_on_sauropod(config, logger, verbose=True,
         ssh.disconnect()
 
 def download_edge_bundle_via_api(config, logger, verbose=True,
-                                 cm_appliance="cm",
-                                 edge_name=None,
-                                 sauropod_dest=None,
-                                 retry_count=None,
-                                 retry_interval=None,
+                                 *,
+                                 cm_appliance: str,
+                                 ssh_username: str,
+                                 ssh_port: int,
+                                 edge_name: str,
+                                 sauropod_dest: str,
+                                 retry_count: int,
+                                 retry_interval: int,
                                  debug=False, **kwargs):
 
     _header(logger, "DOWNLOAD EDGE BUNDLE VIA REST API TO SAUROPOD")
 
-    if retry_count is None:
-        logger.error("✗ retry_count not set in groups.yaml args")
-        return False
-    if retry_interval is None:
-        logger.error("✗ retry_interval not set in groups.yaml args")
-        return False
-
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, cm_appliance)
@@ -471,16 +463,12 @@ def download_edge_bundle_via_api(config, logger, verbose=True,
         logger.error("Sauropod IP not found in machines config")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-
-    tmp_path = os.path.join(tempfile.gettempdir(), 'edge.tar.gz')
+    tmp_path = os.path.join(tempfile.gettempdir(), os.path.basename(sauropod_dest))
     with open(tmp_path, 'wb') as f:
         f.write(bundle_bytes)
     logger.info(f"➜ Uploading to sauropod ({sauropod_ip}:{ssh_port}) → {sauropod_dest}...")
 
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=pwd,
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username,
                     port=ssh_port, timeout=120)
     try:
         if not ssh.connect():
@@ -515,6 +503,11 @@ def download_edge_bundle_via_api(config, logger, verbose=True,
             pass
 
 def prepare_sauropod_for_edge(config, logger, verbose=True,
+                              *,
+                              ssh_username: str,
+                              ssh_port: int,
+                              firewall_ports: list,
+                              package: str,
                               debug=False, **kwargs):
     _header(logger, "PREPARE SAUROPOD FOR EDGE DEPLOYMENT")
 
@@ -523,28 +516,22 @@ def prepare_sauropod_for_edge(config, logger, verbose=True,
         logger.error("Sauropod IP not found in machines config")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-    root_pwd = config.get_custom_variable('pwd')
-    if not root_pwd:
-        logger.error("pwd not found in custom_variables")
-        return False
-
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=root_pwd,
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username,
                     port=ssh_port, timeout=60)
     try:
         if not ssh.connect():
             logger.error("✗ Failed to connect to sauropod")
             return False
 
-        for cmd, desc in [
-            ("firewall-cmd --permanent --add-port=6443/tcp",  "allow 6443/tcp"),
-            ("firewall-cmd --permanent --add-port=8472/udp",  "allow 8472/udp"),
-            ("firewall-cmd --permanent --add-port=10250/tcp", "allow 10250/tcp"),
-            ("firewall-cmd --permanent --add-masquerade",     "enable masquerade"),
-            ("firewall-cmd --reload",                         "reload firewall"),
-        ]:
+        firewall_cmds = [
+            (f"firewall-cmd --permanent --add-port={p}", f"allow {p}")
+            for p in firewall_ports
+        ]
+        firewall_cmds += [
+            ("firewall-cmd --permanent --add-masquerade", "enable masquerade"),
+            ("firewall-cmd --reload",                     "reload firewall"),
+        ]
+        for cmd, desc in firewall_cmds:
             logger.info(f"➜ {desc}...")
             result = ssh.execute_command(cmd, print_output=verbose)
             if result['rc'] != 0:
@@ -552,10 +539,10 @@ def prepare_sauropod_for_edge(config, logger, verbose=True,
                 return False
             logger.info(f"  ✓ {desc}")
 
-        logger.info("➜ Installing expect on sauropod...")
-        if not ssh_dnf_install(ssh, "expect", logger):
+        logger.info(f"➜ Installing {package} on sauropod...")
+        if not ssh_dnf_install(ssh, package, logger):
             return False
-        logger.info("✓ expect installed on sauropod")
+        logger.info(f"✓ {package} installed on sauropod")
         return True
     except Exception as e:
         logger.error(f"✗ Operation failed: {e}")
@@ -566,9 +553,12 @@ def prepare_sauropod_for_edge(config, logger, verbose=True,
         ssh.disconnect()
 
 def deploy_edge_gateway(config, logger, verbose=True,
-                        edge_dir=None,
-                        install_script=None,
-                        script_timeout=None,
+                        *,
+                        ssh_username: str,
+                        ssh_port: int,
+                        edge_dir: str,
+                        install_script: str,
+                        script_timeout: int,
                         debug=False, **kwargs):
 
     _header(logger, "DEPLOY EDGE GATEWAY ON SAUROPOD")
@@ -578,20 +568,12 @@ def deploy_edge_gateway(config, logger, verbose=True,
         logger.error("Sauropod IP not found in machines config")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-    root_pwd = config.get_custom_variable('pwd')
-    if not root_pwd:
-        logger.error("pwd not found in custom_variables")
-        return False
-
     logger.info(f"➜ Running {edge_dir}/{install_script} with PTY (timeout={script_timeout}s)...")
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     try:
-        client.connect(sauropod_ip, port=ssh_port, username=ssh_username, password=root_pwd,
-                       look_for_keys=False, allow_agent=False, timeout=30)
+        client.connect(sauropod_ip, port=ssh_port, username=ssh_username,
+                       look_for_keys=True, allow_agent=True, timeout=30)
 
         transport = client.get_transport()
         channel = transport.open_session()
@@ -659,11 +641,14 @@ def deploy_edge_gateway(config, logger, verbose=True,
         client.close()
 
 def monitor_edge_gateway_deployment(config, logger, verbose=True,
-                                    namespace=None,
-                                    pod_prefix=None,
-                                    appear_interval=None, appear_max=None,
-                                    log_interval=None, log_max=None,
-                                    completion_marker="EDGE_SERVICES_INSTALLATION_STATUS is Completed",
+                                    *,
+                                    ssh_username: str,
+                                    ssh_port: int,
+                                    namespace: str,
+                                    pod_prefix: str,
+                                    appear_interval: int, appear_max: int,
+                                    log_interval: int, log_max: int,
+                                    completion_marker: str,
                                     debug=False, **kwargs):
 
     _header(logger, "MONITOR EDGE GATEWAY DEPLOYMENT ON SAUROPOD")
@@ -673,15 +658,7 @@ def monitor_edge_gateway_deployment(config, logger, verbose=True,
         logger.error("Sauropod IP not found in machines config")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-    root_pwd = config.get_custom_variable('pwd')
-    if not root_pwd:
-        logger.error("pwd not found in custom_variables")
-        return False
-
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=root_pwd,
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username,
                     port=ssh_port, timeout=60)
     try:
         if not ssh.connect():
@@ -738,19 +715,23 @@ def monitor_edge_gateway_deployment(config, logger, verbose=True,
         ssh.disconnect()
 
 def install_policy_on_sauropod(config, logger, verbose=True,
-                               cm_appliance="cm",
-                               policy_name=None,
-                               units=None,
-                               install_action=None,
+                               *,
+                               cm_appliance: str,
+                               policy_name: str,
+                               units: str,
+                               install_action: str,
+                               max_retries: int,
+                               retry_delay: int,
                                debug=False, **kwargs):
 
     _header(logger, "INSTALL POLICY ON SAUROPOD")
     
     logger.info(f"  policy={policy_name}, units={units}, install_action={install_action}")
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, cm_appliance)
@@ -761,8 +742,8 @@ def install_policy_on_sauropod(config, logger, verbose=True,
         policy=policy_name,
         units=units,
         install_action=install_action,
-        max_retries=3,
-        retry_delay=60,
+        max_retries=max_retries,
+        retry_delay=retry_delay,
         debug=debug
     )
 
@@ -775,8 +756,10 @@ def install_policy_on_sauropod(config, logger, verbose=True,
     return True
 
 def import_edge_dashboard(config, logger, verbose=True,
-                          cm_appliance="cm",
-                          definitions_dir=None,
+                          *,
+                          cm_appliance: str,
+                          definitions_dir: str,
+                          definition_files: list,
                           debug=False, **kwargs):
     _header(logger, "IMPORT EDGE DASHBOARD ON CM")
 
@@ -784,7 +767,7 @@ def import_edge_dashboard(config, logger, verbose=True,
         config=config,
         logger=logger,
         appliance_name=cm_appliance,
-        definition_files=["exp_dashboard_edge.sql"],
+        definition_files=definition_files,
         definitions_dir=definitions_dir,
         debug=debug
     )
@@ -794,8 +777,16 @@ def import_edge_dashboard(config, logger, verbose=True,
     return success
 
 def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
-                                        cm_appliance="cm",
-                                        installation_delay=None,
+                                        *,
+                                        cm_appliance: str,
+                                        ssh_username: str,
+                                        ssh_port: int,
+                                        edge_namespace: str,
+                                        edge_service: str,
+                                        edge_port: int,
+                                        edge_tls_port: int,
+                                        installation_delay: int,
+                                        check_interval: int,
                                         debug=False, **kwargs):
     _header(logger, "CONFIGURE WINSTAP FOR EDGE ON CERATOPS")
 
@@ -809,15 +800,13 @@ def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
         logger.error("Sauropod IP not found in machines config")
         return False
 
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=pwd,
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username,
                     port=ssh_port, timeout=30)
 
     logger.info("➜ Getting haproxy NodePorts from sauropod...")
@@ -826,7 +815,7 @@ def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
             logger.error("✗ Failed to connect to sauropod")
             return False
         result = ssh.execute_command(
-            "kubectl -n edge describe svc haproxy-kubernetes-ingress",
+            f"kubectl -n {edge_namespace} describe svc {edge_service}",
             print_output=False
         )
         if result['rc'] != 0:
@@ -836,18 +825,18 @@ def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
     finally:
         ssh.disconnect()
 
-    m9800 = re.search(r'NodePort:\s+port-9800\s+(\d+)/TCP', svc_output)
-    m9801 = re.search(r'NodePort:\s+port-9801\s+(\d+)/TCP', svc_output)
+    m9800 = re.search(rf'NodePort:\s+port-{edge_port}\s+(\d+)/TCP', svc_output)
+    m9801 = re.search(rf'NodePort:\s+port-{edge_tls_port}\s+(\d+)/TCP', svc_output)
     if not m9800:
-        logger.error("✗ NodePort for port-9800 not found in kubectl output")
+        logger.error(f"✗ NodePort for port-{edge_port} not found in kubectl output")
         return False
     if not m9801:
-        logger.error("✗ NodePort for port-9801 not found in kubectl output")
+        logger.error(f"✗ NodePort for port-{edge_tls_port} not found in kubectl output")
         return False
     node_port_9800 = m9800.group(1)
     node_port_9801 = m9801.group(1)
-    logger.info(f"  NodePort 9800 → {node_port_9800}")
-    logger.info(f"  NodePort 9801 → {node_port_9801}")
+    logger.info(f"  NodePort {edge_port} → {node_port_9800}")
+    logger.info(f"  NodePort {edge_tls_port} → {node_port_9801}")
 
     api = create_guardium_api(config, logger, cm_appliance)
     api.get_token(username='demo', password=pwd)
@@ -886,8 +875,8 @@ def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
         pending = [m for m in result_mods if m["state"] != "INSTALLED"]
         if pending:
             logger.info(f"  ⌛ {len(pending)} module(s) still installing: {[m['name'] for m in pending]}")
-            logger.info("  Waiting 30s before next check...")
-            time.sleep(30)
+            logger.info(f"  Waiting {check_interval}s before next check...")
+            time.sleep(check_interval)
         else:
             logger.info("  ✓ All modules installed successfully!")
             break

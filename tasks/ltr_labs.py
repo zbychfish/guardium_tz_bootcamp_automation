@@ -9,6 +9,7 @@ from core.appliance_operations import (
     _get_appliance_connection_params,
     setup_appnode as _setup_appnode,
 )
+from core.creds_manager import get_wallet_secret
 from core.guardium_rest_api import import_definitions_files
 from core.logger import get_logger
 import secrets
@@ -21,17 +22,18 @@ def _header(logger, title: str) -> None:
     logger.info(title)
     logger.info("=" * 60)
 
-def _require(logger, **kwargs) -> bool:
-    for name, value in kwargs.items():
-        if not value:
-            logger.error(f"{name} is required")
-            return False
-    return True
-
 def setup_seaweedfs_on_raptor(
     config,
     logger,
     verbose: bool = False,
+    *,
+    seaweedfs_dir: str,
+    raptor_fqdn: str,
+    ca_cn: str,
+    tls_cn: str,
+    s3_port: int,
+    s3_user: str,
+    stabilize_seconds: int,
     debug: bool = False,
     **kwargs) -> bool:
 
@@ -42,24 +44,27 @@ def setup_seaweedfs_on_raptor(
         logger.error("Could not determine raptor IP address")
         return False
 
-    pwd = config.get_custom_variable("pwd")
-    if not _require(logger, pwd=pwd):
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
+    d = seaweedfs_dir
     cert_cmds = [
-        "mkdir -p /opt/seaweedfs/{data,certs,nginx}",
-        "mkdir -p /opt/seaweedfs/certs/ca",
-        "openssl genrsa -out /opt/seaweedfs/certs/ca/ca.key 4096",
-        'openssl req -x509 -new -nodes -key /opt/seaweedfs/certs/ca/ca.key -sha256 -days 3650 -subj "/CN=seaweedFS-Root-CA" -out /opt/seaweedfs/certs/ca/ca.crt',
-        "cp /opt/seaweedfs/certs/ca/ca.crt /etc/pki/ca-trust/source/anchors/",
+        f"mkdir -p {d}/{{data,certs,nginx}}",
+        f"mkdir -p {d}/certs/ca",
+        f"openssl genrsa -out {d}/certs/ca/ca.key 4096",
+        f'openssl req -x509 -new -nodes -key {d}/certs/ca/ca.key -sha256 -days 3650 -subj "/CN={ca_cn}" -out {d}/certs/ca/ca.crt',
+        f"cp {d}/certs/ca/ca.crt /etc/pki/ca-trust/source/anchors/",
         "update-ca-trust",
-        "openssl genrsa -out /opt/seaweedfs/certs/tls.key 4096 && chmod 600 /opt/seaweedfs/certs/tls.key",
-        f'openssl req -new -key /opt/seaweedfs/certs/tls.key -out /opt/seaweedfs/seaweedfs.csr -subj "/CN=seaweedfs.demo.guardium" -addext "subjectAltName=DNS:raptor.demo.guardium,IP:{raptor_ip}"',
-        "openssl x509 -req -in /opt/seaweedfs/seaweedfs.csr -CA /opt/seaweedfs/certs/ca/ca.crt -CAkey /opt/seaweedfs/certs/ca/ca.key -CAcreateserial -out /opt/seaweedfs/certs/tls.crt -days 3600 -sha256 -copy_extensions copy",
-        "cat /opt/seaweedfs/certs/tls.crt /opt/seaweedfs/certs/ca/ca.crt > /opt/seaweedfs/certs/fullchain.crt",
-        "chmod 644 /opt/seaweedfs/certs/*",
-        "chmod 600 /opt/seaweedfs/certs/tls.key /opt/seaweedfs/certs/ca/ca.key",
-        "chcon -Rt container_file_t /opt/seaweedfs",
+        f"openssl genrsa -out {d}/certs/tls.key 4096 && chmod 600 {d}/certs/tls.key",
+        f'openssl req -new -key {d}/certs/tls.key -out {d}/seaweedfs.csr -subj "/CN={tls_cn}" -addext "subjectAltName=DNS:{raptor_fqdn},IP:{raptor_ip}"',
+        f"openssl x509 -req -in {d}/seaweedfs.csr -CA {d}/certs/ca/ca.crt -CAkey {d}/certs/ca/ca.key -CAcreateserial -out {d}/certs/tls.crt -days 3600 -sha256 -copy_extensions copy",
+        f"cat {d}/certs/tls.crt {d}/certs/ca/ca.crt > {d}/certs/fullchain.crt",
+        f"chmod 644 {d}/certs/*",
+        f"chmod 600 {d}/certs/tls.key {d}/certs/ca/ca.key",
+        f"chcon -Rt container_file_t {d}",
     ]
     for cmd in cert_cmds:
         result = execute_local_command(cmd, logger=logger, verbose=verbose)
@@ -70,13 +75,13 @@ def setup_seaweedfs_on_raptor(
 
     jwt_key = secrets.token_hex(32)
     files = {
-        "/opt/seaweedfs/nginx/nginx.conf": NGINX_CONF,
-        "/opt/seaweedfs/s3.json": S3_JSON_TEMPLATE.format(pwd=pwd),
-        "/opt/seaweedfs/security.toml": (
+        f"{seaweedfs_dir}/nginx/nginx.conf": NGINX_CONF.replace("/opt/seaweedfs", seaweedfs_dir).replace("raptor.demo.guardium", raptor_fqdn).replace("8333", str(s3_port)),
+        f"{seaweedfs_dir}/s3.json": S3_JSON_TEMPLATE.format(pwd=pwd, s3_user=s3_user),
+        f"{seaweedfs_dir}/security.toml": (
             f'[jwt.filer_signing]\nkey = "{jwt_key}"\n\n'
             f'[jwt.filer_signing.read]\nkey = "{jwt_key}"\n'
         ),
-        "/etc/systemd/system/seaweedfs-stack.service": SEAWEEDFS_SERVICE,
+        "/etc/systemd/system/seaweedfs-stack.service": SEAWEEDFS_SERVICE.replace("/opt/seaweedfs", seaweedfs_dir).replace("8333", str(s3_port)),
     }
     for path, content in files.items():
         try:
@@ -87,13 +92,13 @@ def setup_seaweedfs_on_raptor(
             return False
 
     perms_cmds = [
-        "chmod 644 /opt/seaweedfs/nginx/nginx.conf",
-        "chmod 644 /opt/seaweedfs/s3.json",
-        "chmod 644 /opt/seaweedfs/security.toml",
-        "chcon -t container_file_t /opt/seaweedfs/nginx/nginx.conf",
-        "chcon -t container_file_t /opt/seaweedfs/s3.json",
-        "chcon -t container_file_t /opt/seaweedfs/security.toml",
-        "firewall-cmd --permanent --add-port=8333/tcp",
+        f"chmod 644 {seaweedfs_dir}/nginx/nginx.conf",
+        f"chmod 644 {seaweedfs_dir}/s3.json",
+        f"chmod 644 {seaweedfs_dir}/security.toml",
+        f"chcon -t container_file_t {seaweedfs_dir}/nginx/nginx.conf",
+        f"chcon -t container_file_t {seaweedfs_dir}/s3.json",
+        f"chcon -t container_file_t {seaweedfs_dir}/security.toml",
+        f"firewall-cmd --permanent --add-port={s3_port}/tcp",
         "firewall-cmd --reload",
         "systemctl daemon-reload",
         "systemctl enable --now seaweedfs-stack",
@@ -106,11 +111,11 @@ def setup_seaweedfs_on_raptor(
             return False
     logger.info("✓ Permissions set, firewall opened, service started")
 
-    logger.info("⌛ Waiting 30s for service to stabilize...")
-    time.sleep(30)
+    logger.info(f"⌛ Waiting {stabilize_seconds}s for service to stabilize...")
+    time.sleep(stabilize_seconds)
 
     verify_cmd = (
-        "openssl s_client -connect raptor.demo.guardium:8333 -servername raptor.demo.guardium"
+        f"openssl s_client -connect {raptor_fqdn}:{s3_port} -servername {raptor_fqdn}"
         " </dev/null 2>/dev/null"
         ' | openssl x509 -noout -text | grep -E "(Issuer:|Subject:|Not After|DNS:|IP Address:)"'
     )
@@ -159,10 +164,10 @@ S3_JSON_TEMPLATE = """\
 {{
   "identities": [
     {{
-      "name": "s3admin",
+      "name": "{s3_user}",
       "credentials": [
         {{
-          "accessKey": "s3admin",
+          "accessKey": "{s3_user}",
           "secretKey": "{pwd}"
         }}
       ],
@@ -216,13 +221,21 @@ def create_s3_bucket(
     config,
     logger,
     verbose: bool = False,
+    *,
+    awscli_url: str,
+    seaweedfs_dir: str,
+    s3_endpoint: str,
+    s3_user: str,
+    bucket_name: str,
+    profile_name: str,
+    region: str,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "CREATE S3 BUCKET ON SEAWEEDFS")
 
     install_cmds = [
-        'curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "/tmp/awscliv2.zip"',
+        f'curl "{awscli_url}" -o "/tmp/awscliv2.zip"',
         "unzip -o /tmp/awscliv2.zip -d /tmp/",
         "/tmp/aws/install --update",
     ]
@@ -233,27 +246,29 @@ def create_s3_bucket(
             return False
     logger.info("✓ AWS CLI installed")
 
-    pwd = config.get_custom_variable("pwd")
-    if not _require(logger, pwd=pwd):
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     configure_cmds = [
-        "aws configure set profile.seaweed.aws_access_key_id s3admin",
-        f"aws configure set profile.seaweed.aws_secret_access_key {pwd}",
-        "aws configure set profile.seaweed.region us-east-1",
-        "aws configure set profile.seaweed.output json",
-        "aws configure set profile.seaweed.ca_bundle /opt/seaweedfs/certs/ca/ca.crt",
+        f"aws configure set profile.{profile_name}.aws_access_key_id {s3_user}",
+        f"aws configure set profile.{profile_name}.aws_secret_access_key {pwd}",
+        f"aws configure set profile.{profile_name}.region {region}",
+        f"aws configure set profile.{profile_name}.output json",
+        f"aws configure set profile.{profile_name}.ca_bundle {seaweedfs_dir}/certs/ca/ca.crt",
     ]
     for cmd in configure_cmds:
         result = execute_local_command(cmd, logger=logger, verbose=verbose)
         if result["rc"] != 0:
-            logger.error(f"✗ Failed: {cmd}\n{result['stderr']}")
+            logger.error(f"✗ Failed: {cmd.replace(pwd, '***')}\n{result['stderr']}")
             return False
-    logger.info("✓ AWS CLI profile 'seaweed' configured")
+    logger.info(f"✓ AWS CLI profile '{profile_name}' configured")
 
     bucket_cmds = [
-        "aws --profile seaweed --endpoint-url https://raptor.demo.guardium:8333 s3 mb s3://guardium-ltr",
-        "aws --profile seaweed --endpoint-url https://raptor.demo.guardium:8333 s3 ls",
+        f"aws --profile {profile_name} --endpoint-url {s3_endpoint} s3 mb s3://{bucket_name}",
+        f"aws --profile {profile_name} --endpoint-url {s3_endpoint} s3 ls",
     ]
     for cmd in bucket_cmds:
         result = execute_local_command(cmd, logger=logger, verbose=verbose)
@@ -262,7 +277,7 @@ def create_s3_bucket(
             return False
         if result["stdout"]:
             logger.info(result["stdout"])
-    logger.info("✓ S3 bucket guardium-ltr created and verified")
+    logger.info(f"✓ S3 bucket {bucket_name} created and verified")
 
     return True
 
@@ -270,14 +285,13 @@ def setup_appnode(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: str = None,
-    retry_interval: int = 60,
-    max_retries: int = 10,
+    *,
+    appliance_name: str,
+    retry_interval: int,
+    max_retries: int,
     debug: bool = False,
     **kwargs) -> bool:
 
-    if not _require(logger, appliance_name=appliance_name):
-        return False
     return _setup_appnode(
         config=config, logger=logger,
         appliance_name=appliance_name,
@@ -289,17 +303,13 @@ def enable_ltr_on_appnode(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: str = None,
-    service_start_attempts: int = None,
+    *,
+    appliance_name: str,
+    service_start_attempts: int,
+    status_attempts: int,
+    status_delay: int,
     debug: bool = False,
     **kwargs) -> bool:
-
-    if not _require(logger, appliance_name=appliance_name):
-        return False
-
-    if service_start_attempts is None:
-        logger.error("service_start_attempts must be set in groups.yaml args")
-        return False
 
     _header(logger, f"ENABLE LTR ON APPNODE: {appliance_name}")
 
@@ -358,18 +368,18 @@ def enable_ltr_on_appnode(
                 logger.error(f"✗ store datalake service start failed after {service_start_attempts} attempts")
                 return False
 
-            for attempt in range(1, 11):
-                logger.info(f"➜ show datalake status (attempt {attempt}/10)")
+            for attempt in range(1, status_attempts + 1):
+                logger.info(f"➜ show datalake status (attempt {attempt}/{status_attempts})")
                 status = client.execute_command("show datalake status", timeout=60)
                 logger.info(f"  {status.strip()}")
                 if "Datalake is running" in status:
                     logger.info("✓ Datalake is running")
                     return True
-                if attempt < 10:
-                    logger.info("⌛ Datalake still starting, waiting 30s...")
-                    time.sleep(30)
+                if attempt < status_attempts:
+                    logger.info(f"⌛ Datalake still starting, waiting {status_delay}s...")
+                    time.sleep(status_delay)
 
-            logger.error(f"✗ Datalake is not running after 10 attempts: {status}")
+            logger.error(f"✗ Datalake is not running after {status_attempts} attempts: {status}")
             return False
 
         finally:
@@ -385,13 +395,11 @@ def import_seaweedfs_CA_certificate(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: str = None,
-    certificate_file_path: str = "/opt/seaweedfs/certs/ca/ca.crt",
+    *,
+    appliance_name: str,
+    certificate_file_path: str,
     debug: bool = False,
     **kwargs) -> bool:
-
-    if not _require(logger, appliance_name=appliance_name):
-        return False
 
     _header(logger, f"IMPORT DATALAKE S3 CERTIFICATE: {appliance_name}")
 
@@ -506,10 +514,11 @@ def distribute_seaweedfs_certificate(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: str = "cm",
-    ltr_appnode: str = "appnode1",
-    check_interval: int = 30,
-    max_checks: int = 30,
+    *,
+    appliance_name: str,
+    ltr_appnode: str,
+    check_interval: int,
+    max_checks: int,
     debug: bool = False,
     **kwargs) -> bool:
 
@@ -607,17 +616,30 @@ def activate_ltr(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: str = "cm",
+    *,
+    appliance_name: str,
+    appnode_name: str,
+    s3_endpoint: str,
+    s3_user: str,
+    bucket_name: str,
+    result_schema: str,
+    region: str,
+    cold_catalog_endpoint: str,
+    cold_catalog_schema: str,
+    cold_storage_name: str,
+    query_engine_host: str,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, f"ACTIVATE LTR ON {appliance_name}")
 
-    admin_pwd = config.get_custom_variable('pwd')
-    if not _require(logger, pwd=admin_pwd):
+    try:
+        admin_pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
-    appnode_params = _get_appliance_connection_params(config, logger, "appnode1")
+    appnode_params = _get_appliance_connection_params(config, logger, appnode_name)
     if not appnode_params:
         return False
 
@@ -628,10 +650,10 @@ def activate_ltr(
             initial_pattern=None, timeout=300, strip_ansi=True, debug=debug,
         )
         if not appnode_client.connect():
-            logger.error("Failed to connect to appnode1")
+            logger.error(f"Failed to connect to {appnode_name}")
             return False
         try:
-            logger.info("➜ restart gui on appnode1")
+            logger.info(f"➜ restart gui on {appnode_name}")
             output = appnode_client.execute_command_with_confirmation(
                 command="restart gui",
                 confirmation_pattern=r"Are you sure you want to restart GUI \(y/n\)\?",
@@ -656,16 +678,16 @@ def activate_ltr(
     cmd = (
         f'grdapi configure_complete_cold_storage '
         f'protocol="CUSTOM" '
-        f'objectStorageEndpoint="https://raptor.demo.guardium:8333" '
-        f'accessKey=s3admin '
+        f'objectStorageEndpoint="{s3_endpoint}" '
+        f'accessKey={s3_user} '
         f'secretKey="{admin_pwd}" '
-        f'dataBucket=guardium-ltr '
-        f'resultSchema="datalake_reports" '
-        f'region="US_EAST_1" '
-        f'coldCatalogEndpoint="https://appnode1.demo.guardium:8443" '
-        f'coldCatalogSchema="datalake" '
-        f'coldStorageName="datalake" '
-        f'queryEngineHost="appnode1.demo.guardium" '
+        f'dataBucket={bucket_name} '
+        f'resultSchema="{result_schema}" '
+        f'region="{region}" '
+        f'coldCatalogEndpoint="{cold_catalog_endpoint}" '
+        f'coldCatalogSchema="{cold_catalog_schema}" '
+        f'coldStorageName="{cold_storage_name}" '
+        f'queryEngineHost="{query_engine_host}" '
         f'debug=3'
     )
     logger.info(f"➜ {cmd.replace(admin_pwd, '***')}")
@@ -699,8 +721,8 @@ def activate_ltr(
     logger.info("✓ LTR activated — all four steps completed")
 
     verify_steps = [
-        ("grdapi get_cold_storage_app_nodes", "appnode1.demo.guardium"),
-        ("grdapi list_cold_storages",         "cold storage name = datalake"),
+        ("grdapi get_cold_storage_app_nodes", query_engine_host),
+        ("grdapi list_cold_storages",         f"cold storage name = {cold_storage_name}"),
     ]
     try:
         client = ApplianceClient(
@@ -734,8 +756,10 @@ def import_ltr_dashboard(
     config,
     logger,
     verbose: bool = True,
-    cm_appliance: str = "cm",
-    definitions_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/",
+    *,
+    cm_appliance: str,
+    definitions_dir: str,
+    definition_files: list,
     debug: bool = False,
     **kwargs) -> bool:
     
@@ -744,7 +768,7 @@ def import_ltr_dashboard(
     success = import_definitions_files(
         config=config, logger=logger,
         appliance_name=cm_appliance,
-        definition_files=["exp_dashboard_ltr.sql"],
+        definition_files=definition_files,
         definitions_dir=definitions_dir,
         debug=debug,
     )

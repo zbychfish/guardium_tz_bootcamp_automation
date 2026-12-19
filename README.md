@@ -12,17 +12,24 @@ The framework runs as a TechZone **post-deploy script** on the `raptor` control 
 guardium_tz_bootcamp_automation/
 ├── automation.py                    # Main orchestrator / CLI entry point
 ├── config/
-│   ├── config.yaml                  # SSH, appliance, and general settings
-│   ├── groups.yaml                  # All groups and stages definitions
-│   └── appliances.yaml              # Appliance inventory (CM, collectors, appnode)
+│   ├── config.yaml                  # SSH, paths, and general settings
+│   ├── groups.yaml                  # All groups, stages and stage args
+│   └── groups_appliances_example.yaml  # Example groups file
 ├── core/                            # Framework internals
 │   ├── config_loader.py             # Reads config.yaml + machines_info.json
+│   ├── creds_manager.py             # KeePass wallet access (get_wallet_secret)
 │   ├── group_manager.py             # Loads and resolves groups from groups.yaml
 │   ├── state_manager.py             # Tracks completed stages in state.json
 │   ├── logger.py                    # File + console logging setup
 │   ├── ssh_client.py                # SSH command execution and file transfers
-│   ├── appliance_client.py          # Guardium CLI and REST API client
-│   └── appliance_operations.py      # Higher-level appliance helpers
+│   ├── windows_client.py            # Windows (ceratops) remote operations
+│   ├── appliance_client.py          # Guardium CLI client
+│   ├── appliance_config_loader.py   # Appliance inventory from machines_info.json
+│   ├── appliance_operations.py      # Higher-level appliance helpers
+│   ├── guardium_rest_api.py         # Guardium REST API client
+│   ├── guardium_rest_api_v2.py      # Guardium REST API v2 client (Edge)
+│   ├── web_ui.py                    # Guardium web UI automation (playwright)
+│   └── utils.py                     # Shared helpers
 ├── tasks/                           # Stage implementations (one module per lab area)
 │   ├── setup_hosts.py               # /etc/hosts, SSH, Windows (ceratops) setup
 │   ├── preparation_for_services_deployment.py  # Packages, swap, uploads, dbtraffic
@@ -39,10 +46,14 @@ guardium_tz_bootcamp_automation/
 │   ├── uc_labs.py                   # Universal Connector 2.0 / Kafka
 │   ├── va_labs.py                   # Vulnerability Assessment lab
 │   ├── fam_labs.py                  # File Activity Monitoring lab
-│   ├── ltr_labs.py                  # Long Term Retention / MinIO / appnode
+│   ├── ltr_labs.py                  # Long Term Retention / SeaweedFS / appnode
 │   ├── edge_labs.py                 # Guardium Edge / k3s / Edge Gateway
+│   ├── genai_labs.py                # GenAI lab: gdp_mcp API key
 │   ├── general_labs.py              # Policies, reports, app data access
-│   └── windows_labs.py              # WinSTAP on ceratops
+│   ├── windows_labs.py              # WinSTAP on ceratops
+│   ├── check_wallet_access.py       # Wallet access check
+│   └── example_tasks.py             # Example stage implementations
+├── tools/                           # Helper scripts (not part of stage execution)
 ├── automation_config_files/         # Static config templates (listener.ora, etc.)
 ├── logs/                            # Runtime log files (auto-created)
 └── state.json                       # Stage completion state (auto-created)
@@ -79,26 +90,50 @@ This file is written by the TechZone post-deploy playbook and consumed automatic
     { "name": "ceratops-xyz", "public_ip": "...", "private_ip": "..." }
   ],
   "custom_variables": {
-    "pwd":             "<your_password>",
+    "kek":             "<wallet_password>",
     "deployment_type": "standard_demo",
-    "cli_pwd":         "...",
-    "cloudsupport_pwd":"...",
-    "shared_secret":   "guardium"
+    "timezone":        "Europe/London"
   }
 }
 ```
 
+Passwords are **not** kept in `machines_info.json`. Only `kek` (the password that opens the wallet) and non-password values (`deployment_type`, `timezone`, `guardium_minor_version`) are read from `custom_variables`.
+A few non-password secrets (`db2_lic`, `s3_source_*`) are still read from `custom_variables`.
+
+---
+
+## 🔐 Credentials (KeePass wallet)
+
+All passwords are stored in a KeePass (KDBX4) wallet and read at runtime:
+
+```python
+from core.creds_manager import get_wallet_secret
+
+pwd = get_wallet_secret(config, 'pwd')
+```
+
+- The wallet file path is `WALLET_FILE` in [`core/creds_manager.py`](core/creds_manager.py).
+- The wallet is opened with `kek` from `custom_variables`.
+- There is no fallback and no parameter that overrides a password. Stage functions have no `password`, `user` or `prompt_regex` arguments.
+- SSH to `raptor`, `sauropod` and `ceratops` uses the default SSH key (no password).
+- Guardium appliances (CM, collectors, appnodes) log in with the wallet password, because they have no key. This is handled by `_get_appliance_connection_params` in `core/appliance_operations.py`.
+- [`tasks/check_wallet_access.py`](tasks/check_wallet_access.py) has the `check_wallet_access` function. It lists wallet titles and reads one entry, and can be added as a stage to verify wallet access.
+
 ### `deployment_type` values
 
-| Value             | Groups executed automatically                          |
-|-------------------|--------------------------------------------------------|
-| `init`            | `initial_preparation` only                             |
-| `databases`       | `initial_preparation` → `database_preparations`        |
-| `appliances`      | above + `setup_appliances` → `gim_lab` → `atap_lab` → `exit_lab` → `etap_lab` |
-| `standard_demo`   | above + `va_basics` → `winstap_lab` → `oracle_lab` → `policies_reports_part1` → `va_api` |
-| `new_architecture`| above + `ltr_lab` → `edge_lab`                        |
+`automation.py` runs the groups that list the given type in `deployed_with`. Missing `dependencies` of each group are run first.
 
-Groups not listed in a deployment type (e.g. `oracle_lab_uc2`, `fam_lab`, `uc1_lab`) have `deployed_with: []` and must be run manually with `--group`.
+| Value              | Groups listed in `deployed_with`                                   |
+|--------------------|--------------------------------------------------------------------|
+| `initial`          | `initial_preparation`                                              |
+| `databases`        | `database_preparations`                                            |
+| `appliances`       | `setup_appliances`                                                 |
+| `gim`              | `gim_lab`                                                          |
+| `agents`           | `atap_lab`, `exit_lab`, `etap_lab`, `winstap_lab`                  |
+| `standard_demo`    | `va_basics`, `oracle_lab`, `policies_reports_part1`, `va_api`      |
+| `new_architecture` | `ltr_lab`, `edge_lab`, `genai_lab`                                 |
+
+Groups with `deployed_with: []` (`uc1_lab`, `oracle_lab_uc2`) and `fam_lab` (`standard_demo_no`) do not run automatically. Run them with `--group`.
 
 ---
 
@@ -118,6 +153,7 @@ python automation.py [OPTIONS]
 | `--list-groups` | Print all groups and their stages |
 | `--reset` | Clear `state.json` — all stages will re-execute |
 | `--remove-stage GROUP.STAGE` | Mark a single stage as not-completed so it re-runs |
+| `--complete-stage GROUP.STAGE` | Mark a single stage as completed without running it |
 | `--config FILE` | Override config file path (default: `config/config.yaml`) |
 | `--groups-config FILE` | Override groups file path (default: `config/groups.yaml`) |
 | `--machines-info FILE` | Override machines_info path (default: `/root/machines_info.json`) |
@@ -168,8 +204,9 @@ Groups execute in dependency order. Each group is made up of sequential **stages
 | `oracle_lab_uc2` | Oracle Lab UC2 | Run UC, Kafka node setup, register cluster, import UC profile, cycle Kafka, test connection, bulk install |
 | `policies_reports_part1` | Policies and Reports | App profile, engine config, firewall flags, dbtraffic run, app data access policy, dashboard |
 | `va_api` | VA API | VA dashboard + Oracle assessment definitions, VA OAuth client |
-| `ltr_lab` | LTR Lab | MinIO setup, appnode configuration, datalake patch, LTR enable, cert import/distribute, activate LTR, LTR dashboard |
+| `ltr_lab` | LTR Lab | SeaweedFS and S3 bucket on raptor, appnode configuration, datalake patch, LTR enable, cert import/distribute, activate LTR, LTR dashboard |
 | `edge_lab` | Edge Lab | Edge patch on CM, k3s on sauropod, Edge Gateway register/deploy/monitor, STAP for Edge on ceratops |
+| `genai_lab` | GenAI Lab | appnode2 as app-node, GenAI patch, `gdp_mcp` API key |
 
 ---
 
@@ -189,13 +226,27 @@ The framework tracks completed stages in `state.json` (format: `group_name.stage
 **1. Create a function in `tasks/my_module.py`:**
 
 ```python
-def my_stage(config, logger, verbose: bool = False, **kwargs) -> bool:
+from core.creds_manager import get_wallet_secret
+
+def my_stage(config, logger, verbose: bool = False, *,
+             appliance_name: str,
+             ssh_port: int,
+             debug: bool = False,
+             **kwargs) -> bool:
     _header(logger, "My Stage Title")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
+        return False
     # ... implementation ...
     return True
 ```
 
-> All stage functions **must** accept `**kwargs` — the orchestrator passes stage `args:` from `groups.yaml` as keyword arguments.
+> The orchestrator calls each stage as `function(config, logger, verbose, **args)`, where `args:` comes from `groups.yaml`.
+>
+> - Values that depend on the environment (ports, directories, names, versions, hosts) are **required keyword-only** parameters supplied from `args`. Defaults are kept only for behaviour flags such as `debug`.
+> - Passwords are read **only** from the wallet. Do not add password parameters.
 
 **2. Register in `config/groups.yaml`:**
 
@@ -212,6 +263,8 @@ groups:
         module: tasks.my_module
         description: "What this stage does"
         args:
+          appliance_name: "cm"
+          ssh_port: 2223
           debug: false
 ```
 
@@ -225,10 +278,16 @@ python automation.py --group my_group
 
 ## 🐛 Troubleshooting
 
-**SSH connection fails:**
+**SSH connection fails** (raptor, sauropod and ceratops use the default SSH key, no password):
 ```bash
-ssh root@<machine_ip> -p 2223
+ssh -p 2223 root@<machine_ip>
 ```
+
+**`Failed to get '<name>' from wallet`:**
+- check that `kek` exists in `custom_variables` of `machines_info.json`
+- check that the wallet file exists (`WALLET_FILE` in `core/creds_manager.py`) and contains an entry with that title
+
+**Stage fails on a missing argument:** the function has a required keyword-only parameter that is not set in the stage `args` in `groups.yaml`.
 
 **Stage failed, want to retry:**
 ```bash
@@ -259,9 +318,9 @@ python automation.py
 
 | File | Contents |
 |------|----------|
-| [`CODING_GUIDELINES.md`](CODING_GUIDELINES.md) | Development conventions (logging, style, kwargs) |
+| [`CODING_GUIDELINES.md`](CODING_GUIDELINES.md) | Development conventions (logging, style, wallet credentials, required parameters) |
 | [`GROUPS_GUIDE.md`](GROUPS_GUIDE.md) | Groups system quick reference |
-| [`STAGE_MECHANISM.md`](STAGE_MECHANISM.md) | Stage checkpoint / continue-mode details |
+| [`STAGE_MECHANISM.md`](STAGE_MECHANISM.md) | Groups, stages, state and execution modes |
 | [`tasks/README_APPLIANCES.md`](tasks/README_APPLIANCES.md) | Appliance client and operations reference |
 
 ---

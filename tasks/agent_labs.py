@@ -76,6 +76,7 @@ def import_gim_modules(
     gim_directory: str,
     gim_target_dir: str,
     shell_dir: str,
+    ssh_port: int,
     debug: bool = False,
     **kwargs) -> bool:
 
@@ -90,7 +91,7 @@ def import_gim_modules(
     if not copy_files_to_appliance(
         config=config, logger=logger, appliance_name=appliance_name,
         source_dir=gim_directory, file_pattern="*.gim",
-        target_dir=gim_target_dir, owner="tomcat:tomcat", debug=debug
+        target_dir=gim_target_dir, owner="tomcat:tomcat", ssh_port=ssh_port, debug=debug
     ):
         return False
 

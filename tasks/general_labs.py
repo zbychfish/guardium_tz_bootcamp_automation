@@ -8,7 +8,6 @@ from core.creds_manager import get_wallet_secret
 from core.guardium_rest_api import create_guardium_api, import_definitions_files
 from core.logger import get_logger
 from core.utils import execute_local_command
-from tasks.setup_appliances import install_policy_on_collector
 
 logger = get_logger(__name__)
 

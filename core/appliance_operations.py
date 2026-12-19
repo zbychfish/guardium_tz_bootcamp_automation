@@ -871,6 +871,7 @@ def prepare_appliance_for_patching(
     appliance_name: str,
     *,
     patches_source_dir: str,
+    ssh_port: int,
     debug: bool = True) -> bool:
     
     import os
@@ -910,8 +911,6 @@ def prepare_appliance_for_patching(
         except Exception as e:
             logger.error(f"[{appliance_name}] ✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
             return False
-
-        ssh_port = config.config.get('ssh', {}).get('port', 22)
 
         ssh_client = paramiko.SSHClient()
         ssh_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -1024,6 +1023,8 @@ def copy_files_to_appliance(
     file_pattern: str,
     target_dir: str,
     owner: str = "tomcat:tomcat",
+    *,
+    ssh_port: int,
     debug: bool = False) -> bool:
 
     import os
@@ -1066,8 +1067,6 @@ def copy_files_to_appliance(
         except Exception as e:
             logger.error(f"[{appliance_name}] ✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
             return False
-
-        ssh_port = config.config.get('ssh', {}).get('port', 22)
 
         ssh_client = paramiko.SSHClient()
         ssh_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -1148,26 +1147,22 @@ def copy_single_file_to_appliance(
     logger,
     appliance_name: str,
     source_file_path: str,
-    target_dir: str = "/var/IBM/Guardium/log/patches/",
-    owner: str = "tomcat:tomcat",
-    cloudsupport_password: Optional[str] = None,
-    debug: bool = True,) -> bool:
+    target_dir: str,
+    owner: str,
+    ssh_port: int,
+    debug: bool = False,) -> bool:
     
-    if not source_file_path:
-        logger.error("source_file_path is required")
-        return False
-
     params = _get_appliance_connection_params(config, logger, appliance_name)
     if not params:
         return False
 
     host = params['host']
 
-    if not cloudsupport_password:
-        cloudsupport_password = config.get_custom_variable('cloudsupport_pwd')
-        if not cloudsupport_password:
-            logger.error(f"[{appliance_name}] cloudsupport_pwd not found in custom_variables")
-            return False
+    try:
+        cloudsupport_password = get_wallet_secret(config, 'cloudsupport_pwd')
+    except Exception as e:
+        logger.error(f"[{appliance_name}] ✗ Failed to get 'cloudsupport_pwd' from wallet: {type(e).__name__}: {e}")
+        return False
 
     if not os.path.exists(source_file_path):
         logger.error(f"[{appliance_name}] source file not found: {source_file_path}")
@@ -1178,13 +1173,13 @@ def copy_single_file_to_appliance(
         logger.error(f"[{appliance_name}] raptor IP not found")
         return False
 
-    raptor_root_password = config.get_custom_variable('pwd')
-    if not raptor_root_password:
-        logger.error(f"[{appliance_name}] pwd not found in custom_variables")
+    try:
+        raptor_root_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"[{appliance_name}] ✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     filename = os.path.basename(source_file_path)
-    ssh_port = config.config.get('ssh', {}).get('port', 22)
 
     _header(logger, f"COPY FILE TO APPLIANCE: {appliance_name}")
     logger.info(f"[{appliance_name}] {filename} -> {target_dir}")
@@ -1846,7 +1841,6 @@ def prepare_log_guard_dir(
     config,
     logger,
     appliance_name: str,
-    cloudsupport_password: Optional[str] = None,
     debug: bool = False) -> bool:
     import paramiko
 
@@ -1861,10 +1855,10 @@ def prepare_log_guard_dir(
         logger.error(f"No IP for appliance '{appliance_name}'")
         return False
 
-    if not cloudsupport_password:
-        cloudsupport_password = config.get_custom_variable('cloudsupport_pwd')
-    if not cloudsupport_password:
-        logger.error("cloudsupport_pwd not found in custom_variables")
+    try:
+        cloudsupport_password = get_wallet_secret(config, 'cloudsupport_pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'cloudsupport_pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     cmds = [
