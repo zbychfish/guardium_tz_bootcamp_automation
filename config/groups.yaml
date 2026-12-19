@@ -572,6 +572,11 @@ groups:
         module: tasks.agent_labs
         description: "Configure DB2 exit for Guardium monitoring on raptor"
         args:
+          guardctl_path: "/opt/guardium/modules/ATAP/current/files/bin/guardctl"
+          db2_user: "db2inst1"
+          db2_home: "/home/db2inst1"
+          lib_dir: "/usr/lib64"
+          exit_lib: "libguard_db2_exit_64"
           debug: false
       
       - name: configure_db2_exit_ie
@@ -581,6 +586,10 @@ groups:
         args:
           cm_appliance: "cm"
           collector_appliance: "coll1"
+          stap_host: "raptor.demo.guardium"
+          db_user: "db2inst1"
+          db_version: "11"
+          db_install_dir: "/home/db2inst1"
           debug: false
 
       - name: configure_informix_exit
@@ -593,6 +602,12 @@ groups:
           install_dir: "/opt/ibm/informix"
           informix_server: "ifxserver"
           stap_host: "raptor.demo.guardium"
+          guardctl_path: "/opt/guardium/modules/ATAP/current/files/bin/guardctl"
+          informix_user: "informix"
+          informix_home: "/home/informix"
+          lib_dir: "/usr/lib64"
+          exit_lib: "libguard_informix_exit_64"
+          db_version: "15"
           debug: false
 
   uc1_lab:

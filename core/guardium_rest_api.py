@@ -755,22 +755,9 @@ def create_guardium_api(config, logger, appliance_name: str = "cm01") -> 'Guardi
             logger.warning(f"Failed to read .client_secret file: {e}")
     
     if not client_secret:
-        custom_vars = config.get_custom_variables()
-        if custom_vars and 'client_secret' in custom_vars:
-            client_secret = custom_vars['client_secret']
-            logger.info("Using CLIENT_SECRET from custom_variables")
-    
-    if not client_secret:
-        client_secret = os.getenv('CLIENT_SECRET')
-        if client_secret:
-            logger.info("Using CLIENT_SECRET from environment variable")
-    
-    if not client_secret:
         raise ValueError(
-            "CLIENT_SECRET not found. Run 'create_oauth_client' stage first, or add it to:\n"
-            "  1. .client_secret file (created by create_oauth_client stage)\n"
-            "  2. machines_info.json custom_variables, or\n"
-            "  3. Environment variable CLIENT_SECRET"
+            "CLIENT_SECRET not found. Run 'create_oauth_client' stage first "
+            "(it creates the .client_secret file)"
         )
     
     base_url = f"https://{appliance_ip}:8443"

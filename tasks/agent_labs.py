@@ -359,15 +359,26 @@ def enable_atap_for_mongo(
     logger.info("✓ ATAP enabled for MongoDB")
     return True
 
-def db2_exit_configuration(config, logger, verbose: bool = False, **kwargs) -> bool:
+def db2_exit_configuration(
+    config,
+    logger,
+    verbose: bool = False,
+    *,
+    guardctl_path: str,
+    db2_user: str,
+    db2_home: str,
+    lib_dir: str,
+    exit_lib: str,
+    **kwargs) -> bool:
     _header(logger, "DB2 EXIT CONFIGURATION")
+    commexit_dir = f"{db2_home}/sqllib/security64/plugin/commexit"
     commands = [
-        "/opt/guardium/modules/ATAP/current/files/bin/guardctl authorize-user db2inst1",
-        "su - db2inst1 -c 'db2stop'",
-        "su - db2inst1 -c 'mkdir -p /home/db2inst1/sqllib/security64/plugin/commexit'",
-        "su - db2inst1 -c 'ln -fs /usr/lib64/libguard_db2_exit_64.so /home/db2inst1/sqllib/security64/plugin/commexit/libguard_db2_exit_64.so'",
-        "su - db2inst1 -c 'db2 update dbm cfg using comm_exit_list libguard_db2_exit_64'",
-        "su - db2inst1 -c 'db2start'",
+        f"{guardctl_path} authorize-user {db2_user}",
+        f"su - {db2_user} -c 'db2stop'",
+        f"su - {db2_user} -c 'mkdir -p {commexit_dir}'",
+        f"su - {db2_user} -c 'ln -fs {lib_dir}/{exit_lib}.so {commexit_dir}/{exit_lib}.so'",
+        f"su - {db2_user} -c 'db2 update dbm cfg using comm_exit_list {exit_lib}'",
+        f"su - {db2_user} -c 'db2start'",
     ]
     if not execute_commands(commands, logger, verbose):
         logger.error("DB2 exit configuration failed")
@@ -379,16 +390,14 @@ def configure_db2_exit_ie(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: Optional[str] = None,
-    collector_appliance: Optional[str] = None,
-    stap_host: Optional[str] = None,
+    *,
+    cm_appliance: str,
+    collector_appliance: str,
+    stap_host: str,
+    db_user: str,
+    db_version: str,
+    db_install_dir: str,
     **kwargs) -> bool:
-
-    if not stap_host:
-        stap_host = config.get('machines', {}).get('raptor', {}).get('private_ip')
-        if not stap_host:
-            logger.error("stap_host not found in machines config")
-            return False
 
     collector_config = ApplianceConfigLoader(config_loader=config).get_appliance(collector_appliance)
     if not collector_config:
@@ -408,9 +417,9 @@ def configure_db2_exit_ie(
 
     logger.info(f"➜ create Db2 Exit IE {stap_host} on {api_target_host}")
     api.create_inspection_engine(
-        stap_host=stap_host, protocol="Db2 Exit", db_user="db2inst1", db_version="11",
-        client="0.0.0.0/0.0.0.0", proc_name="/home/db2inst1/sqllib/adm/db2sysc",
-        db_install_dir="/home/db2inst1", api_target_host=api_target_host
+        stap_host=stap_host, protocol="Db2 Exit", db_user=db_user, db_version=db_version,
+        client="0.0.0.0/0.0.0.0", proc_name=f"{db_install_dir}/sqllib/adm/db2sysc",
+        db_install_dir=db_install_dir, api_target_host=api_target_host
     )
     logger.info("✓ DB2 Exit IE configured")
     return True
@@ -959,18 +968,24 @@ def configure_informix_exit(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: str = "cm",
-    collector_appliance: str = "coll1",
-    install_dir: str = "/opt/ibm/informix",
-    informix_server: str = "ifxserver",
-    stap_host: str = "raptor.demo.guardium",
+    *,
+    cm_appliance: str,
+    collector_appliance: str,
+    install_dir: str,
+    informix_server: str,
+    stap_host: str,
+    guardctl_path: str,
+    informix_user: str,
+    informix_home: str,
+    lib_dir: str,
+    exit_lib: str,
+    db_version: str,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "CONFIGURE INFORMIX EXIT")
 
     env = f"INFORMIXDIR={install_dir} INFORMIXSERVER={informix_server} ONCONFIG=onconfig.{informix_server} INFORMIXSQLHOSTS={install_dir}/etc/sqlhosts PATH={install_dir}/bin:$PATH LD_LIBRARY_PATH={install_dir}/lib:{install_dir}/lib/esql"
-    guardctl = "/opt/guardium/modules/ATAP/current/files/bin/guardctl"
 
     # ── 1. start informix ────────────────────────────────────────────────────
     if not execute_commands([f"systemctl start informix-{informix_server}"], logger, verbose):
@@ -979,14 +994,14 @@ def configure_informix_exit(
     logger.info(f"✓ informix-{informix_server} started")
 
     # ── 2. guardctl authorize-user informix ──────────────────────────────────
-    if not execute_commands([f"{guardctl} authorize-user informix"], logger, verbose):
+    if not execute_commands([f"{guardctl_path} authorize-user {informix_user}"], logger, verbose):
         logger.error("✗ Failed to authorize informix user")
         return False
     logger.info("✓ informix user authorized")
 
     # ── 3. symlink libguard_informix_exit_64.so ──────────────────────────────
     if not execute_commands([
-        f"su - informix -c 'ln -fs /usr/lib64/libguard_informix_exit_64.so {install_dir}/lib/libguard_informix_exit_64.so'"
+        f"su - {informix_user} -c 'ln -fs {lib_dir}/{exit_lib}.so {install_dir}/lib/{exit_lib}.so'"
     ], logger, verbose):
         logger.error("✗ Failed to create symlink")
         return False
@@ -998,12 +1013,12 @@ def configure_informix_exit(
         content = (
             f"NAME   ifxguard.{srv}\\n"
             f"WORKERS   6\\n"
-            f"LIBPATH   {install_dir}/lib/libguard_informix_exit_64.so\\n"
+            f"LIBPATH   {install_dir}/lib/{exit_lib}.so\\n"
             f"DEBUG   2\\n"
             f"LOGFILE   /tmp/{srv}.log\\n"
         )
         if not execute_commands([
-            f"su - informix -c \"printf '{content}' > {cfg_file}\""
+            f"su - {informix_user} -c \"printf '{content}' > {cfg_file}\""
         ], logger, verbose):
             logger.error(f"✗ Failed to create {cfg_file}")
             return False
@@ -1013,7 +1028,7 @@ def configure_informix_exit(
     import subprocess as _sp
     for srv in [informix_server, f"{informix_server}_ssl"]:
         cfg_file = f"{install_dir}/etc/ifxguard.{srv}"
-        cmd = f"su -s /bin/bash - informix -c 'export {env}; ifxguard -c {cfg_file}'"
+        cmd = f"su -s /bin/bash - {informix_user} -c 'export {env}; ifxguard -c {cfg_file}'"
         logger.info(f"➜ {cmd}")
         proc = _sp.Popen(cmd, shell=True, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, start_new_session=True)
         logger.info(f"✓ ifxguard started for {srv} (pid={proc.pid})")
@@ -1039,11 +1054,11 @@ def configure_informix_exit(
     api.create_inspection_engine(
         stap_host=stap_host,
         protocol="Informix Exit",
-        db_user="informix",
-        db_version="15",
+        db_user=informix_user,
+        db_version=db_version,
         client="0.0.0.0/0.0.0.0",
         proc_name=f"{install_dir}/bin/oninit",
-        db_install_dir="/home/informix",
+        db_install_dir=informix_home,
         api_target_host=api_target_host
     )
     logger.info("✓ Informix Exit IE configured")
