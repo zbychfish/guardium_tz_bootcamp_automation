@@ -642,6 +642,8 @@ groups:
         description: "Install required packages and determine latest ETAP version for deployment"
         args:
           local_tar: "/opt/guardium_tz_bootcamp_automation/upload/source_files/images/guardium_external_s-tap_v12.2.4.tar" # used only if repo is not working
+          ca_dir: "/opt/ETAP/ca"
+          etap_image: "icr.io/guardium/guardium_external_s-tap"
           debug: false
 
       - name: setup_etap_certificates_mysql
@@ -649,9 +651,22 @@ groups:
         module: tasks.etap_labs
         description: "Create CA, generate CSR, sign certificate, and import ETAP certificates for MySQL to collector"
         args:
+          collector_appliance: "coll1"
+          ca_dir: "/opt/ETAP/ca"
+          etap_alias: "mysql-etap"
+          etap_common_name: "mysql-etap"
+          etap_san1: "coll1.demo.com"
+          etap_organizational_unit: "Demo"
+          etap_organization: "Guardium"
           etap_locality: "Nowa Sol"
           etap_state: "Lubuskie"
+          etap_country: "PL"
           etap_email: "guardadmin@gmail.com"
+          etap_encryption_algorithm: "2"
+          etap_keysize: "2"
+          etap_san2: ""
+          ca_common_name: "ETAP CA"
+          ca_alias: "etapca"
           debug: false
 
       - name: deploy_etap_mysql
@@ -659,6 +674,18 @@ groups:
         module: tasks.etap_labs
         description: "Add SSH port 22, restart sshd, clone Guardium External S-TAP, deploy mysql-etap container"
         args:
+          collector_appliance: "coll1"
+          etap_dir: "/opt/ETAP"
+          ca_dir: "/opt/ETAP/ca"
+          etap_image: "icr.io/guardium/guardium_external_s-tap"
+          etap_repo_url: "https://github.com/IBM/Guardium_External_S-TAP.git"
+          sshd_config: "/etc/ssh/sshd_config"
+          container_name: "mysql-etap"
+          db_type: "mysql"
+          db_port: "3306"
+          publish_port: "63333"
+          tenant_id: "MYSQLETAP"
+          proxy_group_uuid: "305575f5-c47b-48b2-b3f8-67138fd36d61"
           debug: false
 
   winstap_lab:
@@ -847,9 +874,24 @@ groups:
         module: tasks.etap_labs
         description: "Generate CSR for Oracle ETAP, sign with existing CA, import certificate to collector, deploy oracle-etap container on sauropod"
         args:
+          collector_appliance: "coll1"
+          ca_dir: "/opt/ETAP/ca"
+          etap_alias: "oracle-etap"
+          etap_common_name: "oracle-etap"
+          etap_san1: "coll1.demo.com"
+          etap_organizational_unit: "Demo"
+          etap_organization: "Guardium"
           etap_locality: "Nowa Sol"
           etap_state: "Lubuskie"
+          etap_country: "PL"
           etap_email: "guardadmin@gmail.com"
+          etap_encryption_algorithm: "2"
+          etap_keysize: "2"
+          etap_san2: ""
+          ca_alias: "etapca"
+          etap_image: "icr.io/guardium/guardium_external_s-tap"
+          ssh_port: 2223
+          ssh_username: "root"
           debug: false
 
       - name: setup_stap_with_oua_on_sauropod

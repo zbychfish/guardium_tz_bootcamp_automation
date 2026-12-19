@@ -8,6 +8,7 @@ from packaging.version import Version
 from core.logger import get_logger
 from core.appliance_config_loader import ApplianceConfigLoader
 from core.appliance_client import ApplianceClient
+from core.appliance_operations import _get_appliance_connection_params
 from core.ssh_client import SSHClient
 from core.utils import execute_local_command, run_local_command, dnf_install
 
@@ -19,23 +20,36 @@ def _header(logger, title: str) -> None:
     logger.info(title)
     logger.info("=" * 60)
 
-def _connect_appliance(collector_ip, cli_password, step, debug, logger):
-    appliance = ApplianceClient(host=collector_ip, user="cli", password=cli_password,
-                                prompt_regex=r">", strip_ansi=True, debug=debug)
+def _connect_appliance(config, logger, collector_appliance, step, debug):
+    params = _get_appliance_connection_params(config, logger, collector_appliance)
+    if not params:
+        return None
+    appliance = ApplianceClient(host=params['host'], user=params['user'], password=params['password'],
+                                prompt_regex=params['prompt_regex'], strip_ansi=True, debug=debug)
     if not appliance.connect():
         logger.error(f"✗ connect to collector failed ({step})")
         return None
     logger.info(f"✓ connected to collector ({step})")
     return appliance
 
-def _load_etap_secret(config, token_var: str, token_file: str, logger) -> str:
-    token = config.get_custom_variable(token_var)
-    if not token and os.path.exists(token_file):
+def _load_etap_secret(token_file: str, logger) -> str:
+    token = None
+    if os.path.exists(token_file):
         with open(token_file, "r", encoding="utf-8") as f:
             token = f.read().strip()
     if not token:
-        logger.error(f"{token_var} not found in custom_variables or {token_file}")
+        logger.error(f"ETAP token not found in {token_file}")
     return token
+
+def _load_etap_version(ca_dir: str, logger) -> str:
+    version_file = os.path.join(ca_dir, "guardium_etap_version.txt")
+    etap_version = None
+    if os.path.exists(version_file):
+        with open(version_file, "r", encoding="utf-8") as f:
+            etap_version = f.read().strip()
+    if not etap_version:
+        logger.error(f"guardium_etap_version not found in {version_file}")
+    return etap_version
 
 def _open_firewall_port(port: str, logger, ssh=None) -> bool:
     if ssh:
@@ -66,9 +80,9 @@ def _open_firewall_port(port: str, logger, ssh=None) -> bool:
 
 def _setup_etap_certs(
     config, logger, debug,
-    collector_ip, cli_password,
+    collector_appliance,
     ca_dir, ca_key_path, ca_cert_path,
-    csr_filename, cert_filename, token_filename, token_var,
+    csr_filename, cert_filename, token_filename,
     etap_alias, etap_common_name, etap_san1,
     etap_organizational_unit, etap_organization,
     etap_country, etap_encryption_algorithm, etap_keysize,
@@ -80,7 +94,7 @@ def _setup_etap_certs(
     token_file     = os.path.join(ca_dir, token_filename)
 
     logger.info(f"➜ generate_external_stap_csr alias={etap_alias}")
-    appliance = _connect_appliance(collector_ip, cli_password, "generate CSR", debug, logger)
+    appliance = _connect_appliance(config, logger, collector_appliance, "generate CSR", debug)
     if not appliance:
         return False
     try:
@@ -103,7 +117,6 @@ def _setup_etap_certs(
         f.write(csr)
     etap_csr_id = line_above
     etap_token  = token
-    config.set_custom_variable(token_var, etap_token)
     with open(token_file, "w", encoding="utf-8") as f:
         f.write(etap_token)
     logger.info(f"✓ CSR generated (id={etap_csr_id}, token={etap_token})")
@@ -121,7 +134,7 @@ def _setup_etap_certs(
 
     if import_ca:
         logger.info(f"➜ import_external_stap_ca_certificate alias={ca_alias}")
-        appliance = _connect_appliance(collector_ip, cli_password, "import CA cert", debug, logger)
+        appliance = _connect_appliance(config, logger, collector_appliance, "import CA cert", debug)
         if not appliance:
             return False
         try:
@@ -138,7 +151,7 @@ def _setup_etap_certs(
         logger.info("✓ CA certificate imported")
 
     logger.info(f"➜ import_external_stap_certificate id={etap_csr_id}")
-    appliance = _connect_appliance(collector_ip, cli_password, "import ETAP cert", debug, logger)
+    appliance = _connect_appliance(config, logger, collector_appliance, "import ETAP cert", debug)
     if not appliance:
         return False
     try:
@@ -160,13 +173,13 @@ def _deploy_etap_container(
     container_name, db_type, db_port, publish_port,
     tenant_id, proxy_group_uuid,
     collector_ip, db_host_ip,
-    etap_version, etap_token) -> bool:
+    etap_version, etap_token, etap_image) -> bool:
     container_file_content = f"""[Unit]
 Description={container_name}
 Documentation=man:podman-generate-systemd(1)
 
 [Container]
-Image=icr.io/guardium/guardium_external_s-tap:v{etap_version}
+Image={etap_image}:v{etap_version}
 ContainerName={container_name}
 HostName=localhost-{container_name}
 
@@ -233,7 +246,10 @@ def setup_raptor_to_deploy_etap(
     config,
     logger,
     verbose: bool = False,
-    local_tar: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/images/guardium_external_s-tap_v12.2.4.tar",
+    *,
+    local_tar: str,
+    ca_dir: str,
+    etap_image: str,
     debug: bool = False) -> bool:
 
     _header(logger, "SETUP RAPTOR TO DEPLOY ETAP")
@@ -254,9 +270,9 @@ def setup_raptor_to_deploy_etap(
 
     etap_version = None
 
-    logger.info("➜ skopeo list-tags icr.io/guardium/guardium_external_s-tap")
+    logger.info(f"➜ skopeo list-tags {etap_image}")
     try:
-        result = run_local_command(command="skopeo list-tags docker://icr.io/guardium/guardium_external_s-tap", shell=True, timeout=120, check=True)
+        result = run_local_command(command=f"skopeo list-tags docker://{etap_image}", shell=True, timeout=120, check=True)
         if result.stdout:
             etap_versions = json.loads(result.stdout)
             if debug:
@@ -305,10 +321,9 @@ def setup_raptor_to_deploy_etap(
             return False
     # ── END TEMPORARY WORKAROUND ─────────────────────────────────────────────
 
-    os.makedirs("/opt/ETAP/ca", exist_ok=True)
-    with open("/opt/ETAP/ca/guardium_etap_version.txt", "w", encoding="utf-8") as f:
+    os.makedirs(ca_dir, exist_ok=True)
+    with open(os.path.join(ca_dir, "guardium_etap_version.txt"), "w", encoding="utf-8") as f:
         f.write(etap_version)
-    config.set_custom_variable('guardium_etap_version', etap_version)
     logger.info(f"✓ ETAP version saved: {etap_version}")
     return True
 
@@ -316,22 +331,23 @@ def setup_etap_certificates_mysql(
     config,
     logger,
     verbose: bool = False,
-    collector_appliance: str = "coll1",
-    ca_dir: str = "/opt/ETAP/ca",
-    etap_alias: str = "mysql-etap",
-    etap_common_name: str = "mysql-etap",
-    etap_san1: str = "coll1.demo.com",
-    etap_organizational_unit: str = "Demo",
-    etap_organization: str = "Guardium",
-    etap_locality: str = "",
-    etap_state: str = "",
-    etap_country: str = "PL",
-    etap_email: str = "",
-    etap_encryption_algorithm: str = "2",
-    etap_keysize: str = "2",
-    etap_san2: str = "",
-    ca_common_name: str = "ETAP CA",
-    ca_alias: str = "etapca",
+    *,
+    collector_appliance: str,
+    ca_dir: str,
+    etap_alias: str,
+    etap_common_name: str,
+    etap_san1: str,
+    etap_organizational_unit: str,
+    etap_organization: str,
+    etap_locality: str,
+    etap_state: str,
+    etap_country: str,
+    etap_email: str,
+    etap_encryption_algorithm: str,
+    etap_keysize: str,
+    etap_san2: str,
+    ca_common_name: str,
+    ca_alias: str,
     debug: bool = False) -> bool:
 
     _header(logger, "SETUP ETAP CERTIFICATES (MYSQL)")
@@ -343,11 +359,6 @@ def setup_etap_certificates_mysql(
     collector_ip = collector_config.get('ip')
     if not collector_ip:
         logger.error(f"collector '{collector_appliance}' has no IP configured")
-        return False
-
-    cli_password = config.get_custom_variable('cli_pwd')
-    if not cli_password:
-        logger.error("cli_pwd not found in custom_variables")
         return False
 
     logger.info(f"  collector={collector_appliance} ({collector_ip})  ca_dir={ca_dir}  alias={etap_alias}")
@@ -379,10 +390,10 @@ def setup_etap_certificates_mysql(
 
     return _setup_etap_certs(
         config=config, logger=logger, debug=debug,
-        collector_ip=collector_ip, cli_password=cli_password,
+        collector_appliance=collector_appliance,
         ca_dir=ca_dir, ca_key_path=ca_key_path, ca_cert_path=ca_cert_path,
         csr_filename="etap.csr", cert_filename="etap.pem",
-        token_filename="mysql_etap_token.txt", token_var="mysql_etap_token",
+        token_filename="mysql_etap_token.txt",
         etap_alias=etap_alias, etap_common_name=etap_common_name, etap_san1=etap_san1,
         etap_organizational_unit=etap_organizational_unit, etap_organization=etap_organization,
         etap_country=etap_country, etap_encryption_algorithm=etap_encryption_algorithm,
@@ -395,7 +406,19 @@ def deploy_etap_mysql(
     config,
     logger,
     verbose: bool = False,
-    collector_appliance: str = "coll1",
+    *,
+    collector_appliance: str,
+    etap_dir: str,
+    ca_dir: str,
+    etap_image: str,
+    etap_repo_url: str,
+    sshd_config: str,
+    container_name: str,
+    db_type: str,
+    db_port: str,
+    publish_port: str,
+    tenant_id: str,
+    proxy_group_uuid: str,
     debug: bool = False) -> bool:
 
     _header(logger, "DEPLOY ETAP MYSQL")
@@ -418,20 +441,14 @@ def deploy_etap_mysql(
         logger.error(f"collector '{collector_appliance}' IP not found in configuration")
         return False
 
-    version_file = "/opt/ETAP/ca/guardium_etap_version.txt"
-    etap_version = config.get_custom_variable("guardium_etap_version")
-    if not etap_version and os.path.exists(version_file):
-        with open(version_file, "r", encoding="utf-8") as f:
-            etap_version = f.read().strip()
+    etap_version = _load_etap_version(ca_dir, logger)
     if not etap_version:
-        logger.error("guardium_etap_version not found in custom_variables or version file")
         return False
 
-    etap_token = _load_etap_secret(config, "mysql_etap_token", "/opt/ETAP/ca/mysql_etap_token.txt", logger)
+    etap_token = _load_etap_secret(os.path.join(ca_dir, "mysql_etap_token.txt"), logger)
     if not etap_token:
         return False
 
-    sshd_config = "/etc/ssh/sshd_config"
     check_cmd = f"python3 -c \"import pathlib, re; text = pathlib.Path('{sshd_config}').read_text(); raise SystemExit(0 if re.search(r'^\\s*Port\\s+22\\s*$', text, re.MULTILINE) else 1)\""
     try:
         port22_present = run_local_command(command=check_cmd, shell=True, timeout=10, check=False).returncode == 0
@@ -447,9 +464,10 @@ def deploy_etap_mysql(
     else:
         logger.info("  Port 22 already in sshd_config")
 
+    etap_repo_dir = os.path.basename(etap_repo_url).removesuffix(".git")
     for cmd, desc in [
         ("systemctl restart sshd", "systemctl restart sshd"),
-        ("mkdir -p /opt/ETAP && cd /opt/ETAP && if [ ! -d Guardium_External_S-TAP ]; then git clone https://github.com/IBM/Guardium_External_S-TAP.git; fi; exit 0", "git clone Guardium_External_S-TAP"),
+        (f"mkdir -p {etap_dir} && cd {etap_dir} && if [ ! -d {etap_repo_dir} ]; then git clone {etap_repo_url}; fi; exit 0", f"git clone {etap_repo_dir}"),
     ]:
         logger.info(f"➜ {desc}")
         result = execute_local_command(cmd, logger=logger, verbose=verbose)
@@ -462,36 +480,40 @@ def deploy_etap_mysql(
             return False
         logger.info(f"✓ {desc}")
 
-    if not _open_firewall_port("63333", logger):
+    if not _open_firewall_port(publish_port, logger):
         return False
 
     return _deploy_etap_container(
         config=config, logger=logger, verbose=verbose,
-        container_name="mysql-etap", db_type="mysql", db_port="3306", publish_port="63333",
-        tenant_id="MYSQLETAP", proxy_group_uuid="305575f5-c47b-48b2-b3f8-67138fd36d61",
+        container_name=container_name, db_type=db_type, db_port=db_port, publish_port=publish_port,
+        tenant_id=tenant_id, proxy_group_uuid=proxy_group_uuid,
         collector_ip=collector_ip, db_host_ip=raptor_ip,
-        etap_version=etap_version, etap_token=etap_token
+        etap_version=etap_version, etap_token=etap_token, etap_image=etap_image
     )
 
 def deploy_etap_for_oracle_container_on_sauropod(
     config,
     logger,
     verbose: bool = False,
-    collector_appliance: str = "coll1",
-    ca_dir: str = "/opt/ETAP/ca",
-    etap_alias: str = "oracle-etap",
-    etap_common_name: str = "oracle-etap",
-    etap_san1: str = "coll1.demo.com",
-    etap_organizational_unit: str = "Demo",
-    etap_organization: str = "Guardium",
-    etap_locality: str = "",
-    etap_state: str = "",
-    etap_country: str = "PL",
-    etap_email: str = "",
-    etap_encryption_algorithm: str = "2",
-    etap_keysize: str = "2",
-    etap_san2: str = "",
-    ca_alias: str = "etapca",
+    *,
+    collector_appliance: str,
+    ca_dir: str,
+    etap_alias: str,
+    etap_common_name: str,
+    etap_san1: str,
+    etap_organizational_unit: str,
+    etap_organization: str,
+    etap_locality: str,
+    etap_state: str,
+    etap_country: str,
+    etap_email: str,
+    etap_encryption_algorithm: str,
+    etap_keysize: str,
+    etap_san2: str,
+    ca_alias: str,
+    etap_image: str,
+    ssh_port: int,
+    ssh_username: str,
     debug: bool = False) -> bool:
 
     _header(logger, "DEPLOY ETAP FOR ORACLE CONTAINER (SAUROPOD)")
@@ -505,11 +527,6 @@ def deploy_etap_for_oracle_container_on_sauropod(
         logger.error(f"collector '{collector_appliance}' has no IP configured")
         return False
 
-    cli_password = config.get_custom_variable('cli_pwd')
-    if not cli_password:
-        logger.error("cli_pwd not found in custom_variables")
-        return False
-
     sauropod_info = config.get_machine("sauropod")
     if not sauropod_info:
         logger.error("machine 'sauropod' not found in configuration")
@@ -519,13 +536,8 @@ def deploy_etap_for_oracle_container_on_sauropod(
         logger.error("sauropod IP not found in configuration")
         return False
 
-    version_file = "/opt/ETAP/ca/guardium_etap_version.txt"
-    etap_version = config.get_custom_variable("guardium_etap_version")
-    if not etap_version and os.path.exists(version_file):
-        with open(version_file, "r", encoding="utf-8") as f:
-            etap_version = f.read().strip()
+    etap_version = _load_etap_version(ca_dir, logger)
     if not etap_version:
-        logger.error("guardium_etap_version not found in custom_variables or version file")
         return False
 
     logger.info(f"  collector={collector_appliance} ({collector_ip})  sauropod={sauropod_ip}  alias={etap_alias}")
@@ -535,10 +547,10 @@ def deploy_etap_for_oracle_container_on_sauropod(
 
     if not _setup_etap_certs(
         config=config, logger=logger, debug=debug,
-        collector_ip=collector_ip, cli_password=cli_password,
+        collector_appliance=collector_appliance,
         ca_dir=ca_dir, ca_key_path=ca_key_path, ca_cert_path=ca_cert_path,
         csr_filename="etap2.csr", cert_filename="etap2.pem",
-        token_filename="oracle_etap_token.txt", token_var="oracle_etap_token",
+        token_filename="oracle_etap_token.txt",
         etap_alias=etap_alias, etap_common_name=etap_common_name, etap_san1=etap_san1,
         etap_organizational_unit=etap_organizational_unit, etap_organization=etap_organization,
         etap_country=etap_country, etap_encryption_algorithm=etap_encryption_algorithm,
@@ -548,19 +560,11 @@ def deploy_etap_for_oracle_container_on_sauropod(
     ):
         return False
 
-    etap_token = _load_etap_secret(config, "oracle_etap_token", os.path.join(ca_dir, "oracle_etap_token.txt"), logger)
+    etap_token = _load_etap_secret(os.path.join(ca_dir, "oracle_etap_token.txt"), logger)
     if not etap_token:
         return False
 
-    sauropod_password = config.get_custom_variable('pwd')
-    ssh_cfg = config.get('ssh', {})
-    ssh = SSHClient(
-        host=sauropod_ip,
-        username=ssh_cfg.get('username', 'root'),
-        password=sauropod_password,
-        port=ssh_cfg.get('port', 2223),
-        timeout=60
-    )
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username, port=ssh_port, timeout=60)
     logger.info(f"➜ connect to sauropod ({sauropod_ip}) for firewall")
     if not ssh.connect():
         logger.error("✗ failed to connect to sauropod")
@@ -577,7 +581,7 @@ def deploy_etap_for_oracle_container_on_sauropod(
         container_name="oracle-etap", db_type="oracle", db_port="1522", publish_port="63334",
         tenant_id="ORACLEETAP", proxy_group_uuid="7a2f91bc-d83e-41c5-a6f9-12047ae58b32",
         collector_ip=collector_ip, db_host_ip=sauropod_ip,
-        etap_version=etap_version, etap_token=etap_token
+        etap_version=etap_version, etap_token=etap_token, etap_image=etap_image
     )
 
 def stop_oracle_lab_services(config, logger, verbose: bool = False, **kwargs) -> bool:
