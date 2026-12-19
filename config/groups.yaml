@@ -747,6 +747,8 @@ groups:
         module: tasks.va_labs
         description: "Enable VULNERABILITY_MANAGEMENT feature flag on CM and verify State=ENABLED"
         args:
+          cm_appliance: "cm"
+          flag_name: "VULNERABILITY_MANAGEMENT"
           debug: false
 
       - name: create_va_postgres_account
@@ -754,6 +756,8 @@ groups:
         module: tasks.va_labs
         description: "Create sqlguard user, gdmmonitor group and grant VA monitoring privileges on PostgreSQL (raptor)"
         args:
+          db_user: "sqlguard"
+          db_group: "gdmmonitor"
           debug: false
 
       - name: import_va_postgres_definitions
@@ -770,6 +774,10 @@ groups:
         module: tasks.va_labs
         description: "Upload and import DPS file via Guardium Web UI (Playwright): Harden → Vulnerability Assessment → Customer Uploads"
         args:
+          cm_appliance: "cm"
+          cm_port: 8443
+          demo_user: "demo"
+          dps_dir: "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/dps"
           debug: false
 
       - name: fetch_cm_certificate_on_sauropod
@@ -777,7 +785,11 @@ groups:
         module: tasks.va_labs
         description: "Fetch CM TLS certificate from cm.demo.guardium:8443 and save to /root/gn-trainings/vascanner/certs/vascanner.pem on sauropod"
         args:
+          cm_host: "cm.demo.guardium"
+          cm_port: 8443
           cert_path: "/root/gn-trainings/vascanner/certs/vascanner.pem"
+          ssh_username: "root"
+          ssh_port: 2223
           debug: false
 
       - name: create_va_api_key
@@ -785,6 +797,9 @@ groups:
         module: tasks.va_labs
         description: "Create VA API key 'vascanner' on CM via grdapi and save to .va_api_key"
         args:
+          cm_appliance: "cm"
+          key_name: "vascanner"
+          key_file: ".va_api_key"
           debug: false
 
       - name: deploy_vascanner_on_sauropod
@@ -797,6 +812,11 @@ groups:
           config_file: "/opt/vascanner/config"
           certs_dir: "/root/gn-trainings/vascanner/certs"
           va_agent_name: "VA_SCANNER_ON_SAUROPOD"
+          cm_host: "cm.demo.guardium"
+          cm_port: 8443
+          key_file: ".va_api_key"
+          ssh_username: "root"
+          ssh_port: 2223
           debug: false
 
       - name: execute_va_assessment
@@ -1087,6 +1107,8 @@ groups:
         module: tasks.va_labs
         description: "Register OAuth client 'va-api' on CM and save client_secret to .client_secret_va"
         args:
+          appliance_name: "cm"
+          client_id: "va-api"
           debug: false
 
       - name: execute_va_assessment_oracle

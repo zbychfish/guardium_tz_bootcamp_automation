@@ -11,6 +11,8 @@ from typing import Optional
 
 from core.appliance_client import ApplianceClient
 from core.appliance_config_loader import ApplianceConfigLoader
+from core.appliance_operations import _get_appliance_connection_params
+from core.creds_manager import get_wallet_secret
 from core.guardium_rest_api import create_guardium_api, import_definitions_files
 from core.logger import get_logger
 from core.ssh_client import SSHClient
@@ -25,33 +27,14 @@ def _header(logger, title: str) -> None:
     logger.info(title)
     logger.info("=" * 60)
 
-def _require(logger, **kwargs) -> bool:
-    for name, value in kwargs.items():
-        if not value:
-            logger.error(f"{name} is required")
-            return False
-    return True
-
 def _connect_appliance(config, logger, appliance_name: str, debug: bool = False):
     """Return connected ApplianceClient or None."""
-    loader = ApplianceConfigLoader(config_loader=config)
-    cfg = loader.get_appliance(appliance_name)
-    if not cfg:
-        logger.error(f"Appliance '{appliance_name}' not found")
-        return None
-    host = cfg.get('ip')
-    if not host:
-        logger.error(f"No IP for appliance '{appliance_name}'")
-        return None
-    appliance_type = cfg.get('type')
-    prompt = loader.get_default_prompt(appliance_type, configured=True) if appliance_type else r">"
-    cli_pwd = config.get_custom_variable('cli_pwd')
-    if not cli_pwd:
-        logger.error("cli_pwd not found in custom_variables")
+    params = _get_appliance_connection_params(config, logger, appliance_name)
+    if not params:
         return None
     client = ApplianceClient(
-        host=host, user="cli", password=cli_pwd,
-        prompt_regex=prompt, initial_pattern=None,
+        host=params['host'], user=params['user'], password=params['password'],
+        prompt_regex=params['prompt_regex'], initial_pattern=None,
         timeout=60, strip_ansi=True, debug=debug,
     )
     if not client.connect():
@@ -59,22 +42,16 @@ def _connect_appliance(config, logger, appliance_name: str, debug: bool = False)
         return None
     return client
 
-def _ssh_sauropod(config, logger, timeout: int = 60):
+def _ssh_sauropod(config, logger, ssh_username: str, ssh_port: int, timeout: int = 60):
     """Return connected SSHClient to sauropod or None."""
     sauropod_ip = config.get_machine_ip('sauropod', use_private=True)
     if not sauropod_ip:
         logger.error("Sauropod IP not found in machines config")
         return None
-    ssh_cfg = config.get('ssh', {})
-    password = config.get_custom_variable('pwd')
-    if not password:
-        logger.error("pwd not found in custom_variables")
-        return None
     ssh = SSHClient(
         host=sauropod_ip,
-        username=ssh_cfg.get('username', 'root'),
-        password=password,
-        port=ssh_cfg.get('port', 2223),
+        username=ssh_username,
+        port=ssh_port,
         timeout=timeout,
     )
     logger.info(f"➜ Connecting to sauropod ({sauropod_ip})...")
@@ -90,8 +67,9 @@ def enable_vulnerability_management(
     config,
     logger,
     verbose: bool = True,
-    cm_appliance: str = "cm",
-    flag_name: str = "VULNERABILITY_MANAGEMENT",
+    *,
+    cm_appliance: str,
+    flag_name: str,
     debug: bool = False,
     **kwargs) -> bool:
 
@@ -132,14 +110,17 @@ def create_va_postgres_account(
     config,
     logger,
     verbose: bool = True,
-    db_user: str = "sqlguard",
-    db_group: str = "gdmmonitor",
+    *,
+    db_user: str,
+    db_group: str,
     **kwargs) -> bool:
 
     _header(logger, "CREATE VA POSTGRES ACCOUNT")
 
-    password = config.get_custom_variable('pwd')
-    if not _require(logger, pwd=password):
+    try:
+        password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     def psql(sql, desc):
@@ -178,8 +159,9 @@ def import_va_postgres_definitions(
     config,
     logger,
     verbose: bool = True,
-    cm_appliance: str = "cm",
-    definitions_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/",
+    *,
+    cm_appliance: str,
+    definitions_dir: str,
     debug: bool = False,
     **kwargs) -> bool:
 
@@ -201,15 +183,18 @@ def fetch_cm_certificate_on_sauropod(
     config,
     logger,
     verbose: bool = True,
-    cm_host: str = "cm.demo.guardium",
-    cm_port: int = 8443,
-    cert_path: str = "/root/gn-trainings/vascanner/certs/vascanner.pem",
+    *,
+    cm_host: str,
+    cm_port: int,
+    cert_path: str,
+    ssh_username: str,
+    ssh_port: int,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "FETCH CM CERTIFICATE ON SAUROPOD")
 
-    ssh = _ssh_sauropod(config, logger)
+    ssh = _ssh_sauropod(config, logger, ssh_username, ssh_port)
     if ssh is None:
         return False
 
@@ -245,9 +230,10 @@ def create_va_api_key(
     config,
     logger,
     verbose: bool = True,
-    cm_appliance: str = "cm",
-    key_name: str = "vascanner",
-    key_file: str = ".va_api_key",
+    *,
+    cm_appliance: str,
+    key_name: str,
+    key_file: str,
     debug: bool = False,
     **kwargs) -> bool:
 
@@ -287,21 +273,26 @@ def deploy_vascanner_on_sauropod(
     config,
     logger,
     verbose: bool = True,
-    image: str = None,
-    container_name: str = "va-scanner-sauropod",
-    config_file: str = "/opt/vascanner/config",
-    certs_dir: str = "/root/gn-trainings/vascanner/certs",
-    va_agent_name: str = "VA_SCANNER_ON_SAUROPOD",
-    cm_host: str = "cm.demo.guardium",
-    cm_port: int = 8443,
-    key_file: str = ".va_api_key",
+    *,
+    image: str,
+    container_name: str,
+    config_file: str,
+    certs_dir: str,
+    va_agent_name: str,
+    cm_host: str,
+    cm_port: int,
+    key_file: str,
+    ssh_username: str,
+    ssh_port: int,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "DEPLOY VA SCANNER ON SAUROPOD")
 
-    ibm_key = config.get_custom_variable('ibm_container_api_key')
-    if not _require(logger, image=image, ibm_container_api_key=ibm_key):
+    try:
+        ibm_key = get_wallet_secret(config, 'ibm_container_api_key')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'ibm_container_api_key' from wallet: {type(e).__name__}: {e}")
         return False
 
     key_path = config.config_file.parent.parent / key_file
@@ -320,7 +311,7 @@ def deploy_vascanner_on_sauropod(
         f"VA_AGENT_NAME={va_agent_name}\n"
     )
 
-    ssh = _ssh_sauropod(config, logger, timeout=120)
+    ssh = _ssh_sauropod(config, logger, ssh_username, ssh_port, timeout=120)
     if ssh is None:
         return False
 
@@ -385,13 +376,15 @@ def import_dps(
     config,
     logger,
     verbose: bool = True,
-    cm_appliance: str = "cm",
-    demo_user: str = "demo",
+    *,
+    cm_appliance: str,
+    cm_port: int,
+    demo_user: str,
+    dps_dir: str,
     headless: bool = True,
     **kwargs) -> bool:
     _header(logger, "IMPORT DPS")
 
-    dps_dir = "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/dps"
     enc_files = sorted(glob.glob(os.path.join(dps_dir, "*.enc")))
     if not enc_files:
         logger.error(f"No *.enc file found in {dps_dir}")
@@ -399,8 +392,10 @@ def import_dps(
     dps_file = enc_files[-1]
     logger.info(f"➜ DPS file: {dps_file}")
 
-    password = config.get_custom_variable('pwd')
-    if not _require(logger, pwd=password):
+    try:
+        password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     loader = ApplianceConfigLoader(config_loader=config)
@@ -413,7 +408,7 @@ def import_dps(
         logger.error(f"No IP for appliance '{cm_appliance}'")
         return False
 
-    login_url = f"https://{cm_ip}:8443"
+    login_url = f"https://{cm_ip}:{cm_port}"
 
     logger.info("➜ Installing playwright browsers...")
     result = subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], capture_output=True, text=True)
@@ -445,8 +440,9 @@ def import_va_api_definitions(
     config,
     logger,
     verbose: bool = True,
-    cm_appliance: str = "cm",
-    definitions_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/",
+    *,
+    cm_appliance: str,
+    definitions_dir: str,
     debug: bool = False,
     **kwargs) -> bool:
 
@@ -471,8 +467,9 @@ def create_va_oauth_client(
     config,
     logger,
     verbose: bool = True,
-    appliance_name: str = "cm",
-    client_id: str = "va-api",
+    *,
+    appliance_name: str,
+    client_id: str,
     debug: bool = False,
     **kwargs) -> bool:
     
@@ -480,29 +477,15 @@ def create_va_oauth_client(
 
     _header(logger, f"CREATE OAUTH CLIENT: {client_id}")
 
-    loader = ApplianceConfigLoader(config_loader=config)
-    appliance_config = loader.get_appliance(appliance_name)
-    if not appliance_config:
-        logger.error(f"Appliance '{appliance_name}' not found")
+    params = _get_appliance_connection_params(config, logger, appliance_name)
+    if not params:
         return False
-
-    appliance_ip = appliance_config.get('ip')
-    if not appliance_ip:
-        logger.error(f"No IP for appliance '{appliance_name}'")
-        return False
-
-    cli_pwd = config.get_custom_variable('cli_pwd')
-    if not _require(logger, cli_pwd=cli_pwd):
-        return False
-
-    user = loader.get_default_user(appliance_config.get('type', 'cm'))
-    prompt = loader.get_default_prompt(appliance_config.get('type', 'cm'), configured=True)
 
     client = ApplianceClient(
-        host=appliance_ip,
-        user=user,
-        password=cli_pwd,
-        prompt_regex=prompt,
+        host=params['host'],
+        user=params['user'],
+        password=params['password'],
+        prompt_regex=params['prompt_regex'],
         timeout=120,
         debug=debug,
     )
@@ -556,20 +539,19 @@ def create_va_oauth_client(
 def execute_va_assessment(
     config,
     logger,
-    verbose,
-    cm_appliance=None,
-    assessment_description=None,
-    debug=None,
+    verbose: bool = True,
+    *,
+    cm_appliance: str,
+    assessment_description: str,
+    debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "EXECUTE VA ASSESSMENT")
 
-    if not cm_appliance or not assessment_description or debug is None:
-        logger.error("cm_appliance, assessment_description and debug must be set in groups.yaml args")
-        return False
-
-    pwd = config.get_custom_variable('pwd')
-    if not _require(logger, pwd=pwd):
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     try:
