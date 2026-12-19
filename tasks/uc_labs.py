@@ -25,8 +25,14 @@ def install_filebeat_on_sauropod(
     config,
     logger,
     verbose: bool = False,
-    rpms_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/rpms",
-    filebeat_pattern: str = "filebeat-*.rpm",
+    *,
+    rpms_dir: str,
+    filebeat_pattern: str,
+    ssh_port: int,
+    ssh_username: str,
+    remote_dir: str,
+    cassandra_audit_log: str,
+    logstash_hosts: str,
     debug: bool = False,
     **kwargs) -> bool:
 
@@ -37,15 +43,6 @@ def install_filebeat_on_sauropod(
         logger.error("✗ sauropod IP not found in machines config")
         return False
 
-    sauropod_password = config.get_custom_variable('pwd')
-    if not sauropod_password:
-        logger.error("✗ pwd not found in custom_variables")
-        return False
-
-    ssh_config = config.get('ssh', {})
-    ssh_port = ssh_config.get('port', 2223)
-    ssh_username = ssh_config.get('username', 'root')
-
     filebeat_rpms = glob.glob(os.path.join(rpms_dir, filebeat_pattern))
     if not filebeat_rpms:
         logger.error(f"✗ no filebeat RPM found: {os.path.join(rpms_dir, filebeat_pattern)}")
@@ -55,8 +52,7 @@ def install_filebeat_on_sauropod(
     filebeat_filename = os.path.basename(filebeat_rpm)
     logger.info(f"  found: {filebeat_filename}")
 
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username, password=sauropod_password,
-                    port=ssh_port, timeout=60)
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username, port=ssh_port, timeout=60)
     try:
         logger.info("➜ connect to sauropod")
         if not ssh.connect():
@@ -64,12 +60,12 @@ def install_filebeat_on_sauropod(
             return False
         logger.info("✓ connected")
 
-        result = ssh.execute_command("mkdir -p /root/gn-trainings", print_output=verbose)
+        result = ssh.execute_command(f"mkdir -p {remote_dir}", print_output=verbose)
         if result['rc'] != 0:
             logger.error(f"✗ mkdir failed: {result['stderr']}")
             return False
 
-        remote_rpm_path = f"/root/gn-trainings/{filebeat_filename}"
+        remote_rpm_path = f"{remote_dir}/{filebeat_filename}"
         logger.info(f"➜ upload {filebeat_filename}")
         if not ssh.upload_file(filebeat_rpm, remote_rpm_path):
             logger.error("✗ failed to upload filebeat RPM")
@@ -82,15 +78,15 @@ def install_filebeat_on_sauropod(
         logger.info("✓ filebeat installed")
 
         for cmd in [
-            r"sed -i '/^- type: filestream/,/^[^[:space:]]/c\- type: filestream\n  id: \"cassandra\"\n  enabled: true\n  paths:\n    - /var/log/cassandra/audit/audit.log\n  exclude_lines: [\"AuditLogManager\"]\n  tags: [\"cassandra\"]\n  multiline.type: pattern\n  multiline.pattern: \"^INFO\"\n  multiline.negate: true\n  multiline.match: after' /etc/filebeat/filebeat.yml",
+            r"sed -i '/^- type: filestream/,/^[^[:space:]]/c\- type: filestream\n  id: \"cassandra\"\n  enabled: true\n  paths:\n    - " + cassandra_audit_log + r"\n  exclude_lines: [\"AuditLogManager\"]\n  tags: [\"cassandra\"]\n  multiline.type: pattern\n  multiline.pattern: \"^INFO\"\n  multiline.negate: true\n  multiline.match: after' /etc/filebeat/filebeat.yml",
             r"sed -i '/^output.elasticsearch:/,/^[^[:space:]]/ { s/^/# / }' /etc/filebeat/filebeat.yml",
-            r"sed -i '/^#output.logstash:/,/^[^[:space:]]/ { s/^#output\.logstash:/output.logstash:/; s|^  #hosts:.*|  hosts: [\"coll1.demo.guardium:5047\"]| }' /etc/filebeat/filebeat.yml",
+            r"sed -i '/^#output.logstash:/,/^[^[:space:]]/ { s/^#output\.logstash:/output.logstash:/; s|^  #hosts:.*|  hosts: [\"" + logstash_hosts + r"\"]| }' /etc/filebeat/filebeat.yml",
         ]:
             result = ssh.execute_command(cmd, print_output=verbose)
             if result['rc'] != 0:
-                logger.warning(f"⚠ config command failed (rc={result['rc']}): {cmd[:60]}…")
-                if debug:
-                    logger.debug(f"  stderr: {result['stderr']}")
+                logger.error(f"✗ config command failed (rc={result['rc']}): {cmd[:60]}…")
+                logger.error(f"  stderr: {result['stderr']}")
+                return False
         logger.info("✓ filebeat configured")
 
         logger.info("➜ systemctl start filebeat")

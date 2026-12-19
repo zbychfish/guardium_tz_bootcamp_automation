@@ -621,6 +621,13 @@ groups:
         module: tasks.uc_labs
         description: "Install and configure Filebeat on sauropod for Cassandra audit logs"
         args:
+          rpms_dir: "/opt/guardium_tz_bootcamp_automation/upload/source_files/rpms"
+          filebeat_pattern: "filebeat-*.rpm"
+          ssh_port: 2223
+          ssh_username: "root"
+          remote_dir: "/root/gn-trainings"
+          cassandra_audit_log: "/var/log/cassandra/audit/audit.log"
+          logstash_hosts: "coll1.demo.guardium:5047"
           debug: false
 
   etap_lab:
