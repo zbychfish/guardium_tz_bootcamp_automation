@@ -128,14 +128,12 @@ def install_gim_on_raptor(
     config,
     logger,
     verbose: bool = False,
-    gim_installer_path: Optional[str] = None,
+    *,
+    gim_installer_path: str,
     debug: bool = False,
     **kwargs) -> bool:
 
     _header(logger, "INSTALL GIM ON RAPTOR")
-
-    if not _require(logger, gim_installer_path=gim_installer_path):
-        return False
 
     if not os.path.exists(gim_installer_path):
         logger.error(f"GIM installer not found: {gim_installer_path}")
@@ -191,18 +189,16 @@ def install_stap_on_raptor(
     config,
     logger,
     verbose: bool = False,
-    appliance_name: Optional[str] = None,
-    collector_name: Optional[str] = None,
-    module: Optional[str] = None,
-    module_version: Optional[str] = None,
-    use_tls: Optional[str] = None,
-    statistics: Optional[str] = None,
-    connection_pool_size: Optional[str] = None,
+    *,
+    appliance_name: str,
+    collector_name: str,
+    module: str,
+    module_version: str,
+    use_tls: str,
+    statistics: str,
+    connection_pool_size: str,
     debug: bool = False,
     **kwargs) -> bool:
-
-    if not _require(logger, appliance_name=appliance_name, collector_name=collector_name):
-        return False
 
     _header(logger, "INSTALL STAP ON RAPTOR")
 
@@ -246,12 +242,13 @@ def enable_atap_for_postgres_on_raptor(
     config,
     logger,
     verbose: bool = False,
-    db_user: Optional[str] = None,
-    db_home: Optional[str] = None,
-    db_user_dir: Optional[str] = None,
-    db_type: Optional[str] = None,
-    db_instance: Optional[str] = None,
-    db_version: Optional[str] = None,
+    *,
+    db_user: str,
+    db_home: str,
+    db_user_dir: str,
+    db_type: str,
+    db_instance: str,
+    db_version: str,
     **kwargs) -> bool:
 
     _header(logger, "ENABLE ATAP FOR POSTGRESQL ON RAPTOR")
@@ -274,16 +271,16 @@ def correct_mysql_ie(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: Optional[str] = None,
-    collector_appliance: Optional[str] = None,
-    stap_host: Optional[str] = None,
+    *,
+    cm_appliance: str,
+    collector_appliance: str,
+    db_version: str,
     **kwargs) -> bool:
 
+    stap_host = config.get('machines', {}).get('raptor', {}).get('private_ip')
     if not stap_host:
-        stap_host = config.get('machines', {}).get('raptor', {}).get('private_ip')
-        if not stap_host:
-            logger.error("stap_host not found in machines config")
-            return False
+        logger.error("stap_host not found in machines config")
+        return False
 
     collector_config = ApplianceConfigLoader(config_loader=config).get_appliance(collector_appliance)
     if not collector_config:
@@ -309,7 +306,7 @@ def correct_mysql_ie(
     for i, ie_config in enumerate(ie_configs, 1):
         logger.info(f"➜ create MySQL IE {i}/4: port {ie_config['port_min']}, socket {ie_config['unix_socket_marker']}")
         api.create_inspection_engine(
-            stap_host=stap_host, protocol="mysql", db_user="mysqld", db_version="8",
+            stap_host=stap_host, protocol="mysql", db_user="mysqld", db_version=db_version,
             client="0.0.0.0/0.0.0.0", proc_name="/usr/sbin/mysqld",
             db_install_dir="/var/lib/mysql", api_target_host=api_target_host, **ie_config
         )
@@ -332,16 +329,27 @@ def correct_mysql_ie(
     logger.info("✓ MySQL IE corrected")
     return True
 
-def enable_atap_for_mongo(config, logger, verbose: bool = False, **kwargs) -> bool:
+def enable_atap_for_mongo(
+    config,
+    logger,
+    verbose: bool = False,
+    *,
+    db_user: str,
+    db_home: str,
+    db_base: str,
+    db_type: str,
+    db_instance: str,
+    service: str,
+    **kwargs) -> bool:
     _header(logger, "ENABLE ATAP FOR MONGODB ON RAPTOR")
     guardctl = "/opt/guardium/modules/ATAP/current/files/bin/guardctl"
     steps = [
         ("mv /opt/guardium/etc/guard/root/postgres.conf /opt/guardium/etc/guard", "backup postgres.conf"),
-        (f"{guardctl} --db-user=mongod --db-home=/usr --db-base=/var/lib/mongo --db-type=mongodb --db-instance=mongo4 store-conf", "store configuration"),
-        (f"{guardctl} authorize-user mongod", "authorize user"),
-        ("systemctl stop mongod", "stop service"),
-        (f"{guardctl} --db-instance=mongo4 activate", "activate ATAP"),
-        ("systemctl start mongod", "start service"),
+        (f"{guardctl} --db-user={db_user} --db-home={db_home} --db-base={db_base} --db-type={db_type} --db-instance={db_instance} store-conf", "store configuration"),
+        (f"{guardctl} authorize-user {db_user}", "authorize user"),
+        (f"systemctl stop {service}", "stop service"),
+        (f"{guardctl} --db-instance={db_instance} activate", "activate ATAP"),
+        (f"systemctl start {service}", "start service"),
         ("mv /opt/guardium/etc/guard/postgres.conf /opt/guardium/etc/guard/root", "restore postgres.conf"),
     ]
     for cmd, desc in steps:
@@ -411,13 +419,11 @@ def import_verification_definitions(
     config,
     logger,
     verbose: bool = False,
-    cm_appliance: Optional[str] = None,
-    definitions_dir: Optional[str] = None,
+    *,
+    cm_appliance: str,
+    definitions_dir: str,
     debug: bool = False,
     **kwargs) -> bool:
-
-    if not _require(logger, cm_appliance=cm_appliance, definitions_dir=definitions_dir):
-        return False
 
     _header(logger, "IMPORT ATAP LAB DEFINITIONS")
 
@@ -441,9 +447,8 @@ def import_verification_definitions(
     logger.info("✓ ATAP definitions imported")
     return True
 
-def stop_databases_atap(config, logger, verbose: bool = False, **kwargs) -> bool:
+def stop_databases_atap(config, logger, verbose: bool = False, *, services: list, **kwargs) -> bool:
     _header(logger, "STOP DATABASES ATAP (RAPTOR)")
-    services = ["mongod", "informix-ifxserver"]
     for svc in services:
         logger.info(f"➜ stop {svc}")
         if not execute_commands([f"systemctl stop {svc}"], logger, verbose):
@@ -461,8 +466,9 @@ def set_stap_network_latency(
     config,
     logger,
     verbose: bool = False,
-    collector_appliance: str = "coll1",
-    latency: int = 10,
+    *,
+    collector_appliance: str,
+    latency: int,
     **kwargs) -> bool:
     _header(logger, "SET STAP NETWORK LATENCY ON COLLECTOR")
 

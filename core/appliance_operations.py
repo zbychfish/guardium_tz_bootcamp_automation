@@ -1769,7 +1769,6 @@ def install_gim_module(
     module_version: str,
     params: Optional[dict] = None,
     demo_user: str = "demo",
-    demo_password: Optional[str] = None,
     monitor_installation: bool = True,
     installation_delay: int = 10,
     debug: bool = False) -> bool:
@@ -1779,10 +1778,10 @@ def install_gim_module(
     _header(logger, f"INSTALL GIM MODULE: {module}")
     logger.info(f"appliance={appliance_name} client={client_ip} module={module} version={module_version}")
 
-    if not demo_password:
-        demo_password = config.get_custom_variable('pwd')
-    if not demo_password:
-        logger.error("demo password required → set 'pwd' in custom_variables")
+    try:
+        demo_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     try:

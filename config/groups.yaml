@@ -521,6 +521,7 @@ groups:
         args:
           cm_appliance: "cm"
           collector_appliance: "coll1"
+          db_version: "9"
           debug: false
 
       - name: enable_atap_for_mongo
@@ -528,6 +529,12 @@ groups:
         module: tasks.agent_labs
         description: "Enable ATAP for MongoDB on raptor"
         args:
+          db_user: "mongod"
+          db_home: "/usr"
+          db_base: "/var/lib/mongo"
+          db_type: "mongodb"
+          db_instance: "mongo4"
+          service: "mongod"
           debug: false
 
       - name: import_verification_definitions
@@ -553,6 +560,7 @@ groups:
         module: tasks.agent_labs
         description: "Stop and disable mongod and informix-ifxserver services on raptor"
         args:
+          services: ["mongod", "informix-ifxserver"]
           debug: false
 
   exit_lab:
