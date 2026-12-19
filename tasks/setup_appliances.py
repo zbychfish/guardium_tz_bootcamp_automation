@@ -800,8 +800,8 @@ def prepare_appliances_for_patching_all(
     config,
     logger,
     verbose: bool = True,
-    patches_source_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/patches/",
-    cloudsupport_password: Optional[str] = None,
+    *,
+    patches_source_dir: str,
     debug: bool = True,
     **kwargs) -> bool:
     _header(logger, "PREPARE ALL APPLIANCES FOR PATCHING")
@@ -828,7 +828,6 @@ def prepare_appliances_for_patching_all(
         logger=logger,
         config=config,
         patches_source_dir=patches_source_dir,
-        cloudsupport_password=cloudsupport_password,
         debug=debug
     )
 
@@ -1012,22 +1011,17 @@ def prepare_appliance_for_patching_single(
     config,
     logger,
     verbose: bool = True,
-    appliance_name: Optional[str] = None,
-    patches_source_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/appliances/patches/",
-    cloudsupport_password: Optional[str] = None,
+    *,
+    appliance_name: str,
+    patches_source_dir: str,
     debug: bool = True,
     **kwargs) -> bool:
-
-    if not appliance_name:
-        logger.error("appliance_name is required")
-        return False
 
     return core_prepare(
         config=config,
         logger=logger,
         appliance_name=appliance_name,
         patches_source_dir=patches_source_dir,
-        cloudsupport_password=cloudsupport_password,
         debug=debug
     )
 
