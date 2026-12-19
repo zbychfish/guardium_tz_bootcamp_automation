@@ -1536,12 +1536,7 @@ groups:
         description: "Get WIN/WIN_TLS ports via REST API v2, set WINSTAP params via GIM API on ceratops, schedule install"
         args:
           cm_appliance: "cm"
-          ssh_username: "root"
-          ssh_port: 2223
-          edge_namespace: "edge"
-          edge_service: "haproxy-kubernetes-ingress"
-          edge_port: 9800
-          edge_tls_port: 9801
+          edge_name: "sauropod"
           installation_delay: 10
           check_interval: 30
           debug: false

@@ -779,12 +779,7 @@ def import_edge_dashboard(config, logger, verbose=True,
 def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
                                         *,
                                         cm_appliance: str,
-                                        ssh_username: str,
-                                        ssh_port: int,
-                                        edge_namespace: str,
-                                        edge_service: str,
-                                        edge_port: int,
-                                        edge_tls_port: int,
+                                        edge_name: str,
                                         installation_delay: int,
                                         check_interval: int,
                                         debug=False, **kwargs):
@@ -806,37 +801,30 @@ def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
         logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
-    ssh = SSHClient(host=sauropod_ip, username=ssh_username,
-                    port=ssh_port, timeout=30)
+    api_v2 = create_guardium_api_v2(config, logger, cm_appliance)
+    api_v2.get_token(username='demo', password=pwd)
 
-    logger.info("➜ Getting haproxy NodePorts from sauropod...")
+    logger.info(f"➜ Getting edge ports for '{edge_name}' via REST API v2...")
     try:
-        if not ssh.connect():
-            logger.error("✗ Failed to connect to sauropod")
-            return False
-        result = ssh.execute_command(
-            f"kubectl -n {edge_namespace} describe svc {edge_service}",
-            print_output=False
-        )
-        if result['rc'] != 0:
-            logger.error(f"✗ kubectl failed: {result['stderr']}")
-            return False
-        svc_output = result['stdout']
-    finally:
-        ssh.disconnect()
+        ports_response = api_v2.get_edge_ports(edge_name=edge_name)
+    except Exception as e:
+        logger.error(f"✗ Failed to get edge ports: {type(e).__name__}: {e}")
+        if debug:
+            logger.error(traceback.format_exc())
+        return False
 
-    m9800 = re.search(rf'NodePort:\s+port-{edge_port}\s+(\d+)/TCP', svc_output)
-    m9801 = re.search(rf'NodePort:\s+port-{edge_tls_port}\s+(\d+)/TCP', svc_output)
-    if not m9800:
-        logger.error(f"✗ NodePort for port-{edge_port} not found in kubectl output")
+    port_map = {p.get('service'): p.get('port') for p in ports_response.get('portMap', [])}
+    logger.info(f"  portMap: {port_map}")
+    win_port = port_map.get('WIN')
+    win_tls_port = port_map.get('WIN_TLS')
+    if not win_port:
+        logger.error("✗ Port for service WIN not found in edge ports response")
         return False
-    if not m9801:
-        logger.error(f"✗ NodePort for port-{edge_tls_port} not found in kubectl output")
+    if not win_tls_port:
+        logger.error("✗ Port for service WIN_TLS not found in edge ports response")
         return False
-    node_port_9800 = m9800.group(1)
-    node_port_9801 = m9801.group(1)
-    logger.info(f"  NodePort {edge_port} → {node_port_9800}")
-    logger.info(f"  NodePort {edge_tls_port} → {node_port_9801}")
+    logger.info(f"  WIN → {win_port}")
+    logger.info(f"  WIN_TLS → {win_tls_port}")
 
     api = create_guardium_api(config, logger, cm_appliance)
     api.get_token(username='demo', password=pwd)
@@ -844,8 +832,8 @@ def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
     for param, value in [
         ("WINSTAP_USING_EDGE",        "1"),
         ("WINSTAP_SQLGUARD_IP",       sauropod_ip),
-        ("WINSTAP_SQLGUARD_PORT",     node_port_9800),
-        ("WINSTAP_SQLGUARD_TLS_PORT", node_port_9801),
+        ("WINSTAP_SQLGUARD_PORT",     str(win_port)),
+        ("WINSTAP_SQLGUARD_TLS_PORT", str(win_tls_port)),
     ]:
         logger.info(f"  Setting {param}={value} on ceratops ({ceratops_ip})")
         api.gim_client_params(client_ip=ceratops_ip, param_name=param, param_value=value)
