@@ -1106,6 +1106,11 @@ groups:
         module: tasks.general_labs
         description: "Add raptor postgres application profile tuple member to group 'Postgres application profiles'"
         args:
+          cm_appliance: "cm"
+          group_desc: "Postgres application profiles"
+          tuple_parameter2: "POSTGRESQL CLIENT PROGRAM"
+          tuple_parameter3: "APPUSER%"
+          tuple_parameter5: "%"
           debug: false
 
       - name: configure_engine_on_raptor
@@ -1113,6 +1118,12 @@ groups:
         module: tasks.general_labs
         description: "Configure Inspection Engine on raptor STAP (compute_average, inspect_data, log_records, record_empty)"
         args:
+          cm_appliance: "cm"
+          collector_appliance: "coll1"
+          compute_average: true
+          inspect_data: true
+          log_records: true
+          record_empty: true
           debug: false
 
       - name: set_stap_firewall_flags_on_raptor
@@ -1120,6 +1131,12 @@ groups:
         module: tasks.general_labs
         description: "Set STAP_FIREWALL_INSTALLED=1 and STAP_FIREWALL_DEFAULT_STATE=1 on raptor STAP, then restart agent via gim_schedule_install"
         args:
+          cm_appliance: "cm"
+          installation_delay: 10
+          stap_dir: "/opt/guardium/modules/STAP/current"
+          firewall_flags:
+            STAP_FIREWALL_INSTALLED: "1"
+            STAP_FIREWALL_DEFAULT_STATE: "1"
           debug: false
 
       - name: run_dbtraffic_pgsql_on_raptor
@@ -1127,6 +1144,10 @@ groups:
         module: tasks.general_labs
         description: "Run guardium-notes-dbtraffic pgsql on raptor: rebuild schema, then run 1 minute of fast traffic"
         args:
+          dbtraffic_dir: "/opt/guardium_tz_bootcamp_automation/upload/guardium_notes_dbtraffic"
+          dbtraffic_config: "config/pgsql.yaml"
+          run_duration: 1
+          run_speed: "fast"
           debug: false
 
       - name: install_app_data_access_policy
@@ -1134,6 +1155,16 @@ groups:
         module: tasks.general_labs
         description: "Install policy 'Application data access control' on coll1"
         args:
+          cm_appliance: "cm"
+          collector_appliance: "coll1"
+          policy_name: "Application data access control"
+          definitions_dir: "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/"
+          definition_files:
+            - "exp_dashboard_policies_and_reports.sql"
+            - "exp_policy_policies_part1.sql"
+          install_max_retries: 5
+          install_retry_delay: 120
+          max_attempts: 2
           debug: false
 
       - name: import_policies_reports_dashboard
@@ -1141,6 +1172,11 @@ groups:
         module: tasks.general_labs
         description: "Import Policies and Reports dashboard to CM via REST API"
         args:
+          cm_appliance: "cm"
+          definitions_dir: "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/"
+          definition_files:
+            - "exp_dashboard_policies_and_reports.sql"
+            - "exp_policy_policies_part1.sql"
           debug: false
 
       - name: update_tuple_for_policy

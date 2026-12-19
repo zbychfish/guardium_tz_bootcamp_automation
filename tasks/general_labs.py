@@ -4,6 +4,7 @@ import re
 import time
 
 from core.appliance_config_loader import ApplianceConfigLoader
+from core.creds_manager import get_wallet_secret
 from core.guardium_rest_api import create_guardium_api, import_definitions_files
 from core.logger import get_logger
 from core.utils import execute_local_command
@@ -17,9 +18,10 @@ def _header(logger, title: str) -> None:
     logger.info(title)
     logger.info("=" * 60)
 
-def import_policies_reports_dashboard(config, logger, verbose: bool = True,
-                                       cm_appliance: str = "cm",
-                                       definitions_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/",
+def import_policies_reports_dashboard(config, logger, verbose: bool = True, *,
+                                       cm_appliance: str,
+                                       definitions_dir: str,
+                                       definition_files: list,
                                        debug: bool = False, **kwargs) -> bool:
 
     _header(logger, "IMPORT POLICIES AND REPORTS DASHBOARD ON CM")
@@ -28,10 +30,7 @@ def import_policies_reports_dashboard(config, logger, verbose: bool = True,
         config=config,
         logger=logger,
         appliance_name=cm_appliance,
-        definition_files=[
-            "exp_dashboard_policies_and_reports.sql",
-            "exp_policy_policies_part1.sql",
-        ],
+        definition_files=definition_files,
         definitions_dir=definitions_dir,
         debug=debug
     )
@@ -39,9 +38,12 @@ def import_policies_reports_dashboard(config, logger, verbose: bool = True,
         logger.info("✓ Policies and Reports dashboard imported successfully")
     return success
 
-def set_stap_firewall_flags_on_raptor(config, logger, verbose=True,
-                                      cm_appliance="cm",
-                                      installation_delay=10, **kwargs):
+def set_stap_firewall_flags_on_raptor(config, logger, verbose=True, *,
+                                      cm_appliance: str,
+                                      installation_delay: int,
+                                      stap_dir: str,
+                                      firewall_flags: dict,
+                                      **kwargs):
 
     _header(logger, "SET STAP FIREWALL FLAGS ON RAPTOR")
 
@@ -50,15 +52,16 @@ def set_stap_firewall_flags_on_raptor(config, logger, verbose=True,
         logger.error("✗ Raptor IP not found in machines config")
         return False
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, cm_appliance)
     api.get_token(username='demo', password=pwd)
 
-    for param, value in [("STAP_FIREWALL_INSTALLED", "1"), ("STAP_FIREWALL_DEFAULT_STATE", "1")]:
+    for param, value in firewall_flags.items():
         logger.info(f"➜ gim_client_params {param}={value} on {stap_host}")
         api.gim_client_params(client_ip=stap_host, param_name=param, param_value=value)
 
@@ -91,7 +94,7 @@ def set_stap_firewall_flags_on_raptor(config, logger, verbose=True,
 
     logger.info("➜ guard-config-update --restart STAP")
     result = execute_local_command(
-        "/opt/guardium/modules/STAP/current/guard-config-update --restart STAP",
+        f"{stap_dir}/guard-config-update --restart STAP",
         logger=logger, verbose=verbose
     )
     if result['rc'] != 0:
@@ -101,10 +104,14 @@ def set_stap_firewall_flags_on_raptor(config, logger, verbose=True,
     logger.info("✓ STAP firewall flags set, modules installed, agent restarted on raptor")
     return True
 
-def configure_engine_on_raptor(config, logger, verbose=True,
-                               cm_appliance="cm", collector_appliance="coll1",
-                               compute_average=True, inspect_data=True,
-                               log_records=True, record_empty=True, **kwargs):
+def configure_engine_on_raptor(config, logger, verbose=True, *,
+                               cm_appliance: str,
+                               collector_appliance: str,
+                               compute_average: bool,
+                               inspect_data: bool,
+                               log_records: bool,
+                               record_empty: bool,
+                               **kwargs):
 
     _header(logger, "CONFIGURE INSPECTION ENGINE ON RAPTOR")
 
@@ -118,9 +125,10 @@ def configure_engine_on_raptor(config, logger, verbose=True,
         logger.error(f"✗ Collector '{collector_appliance}' has no IP")
         return False
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, cm_appliance)
@@ -137,14 +145,19 @@ def configure_engine_on_raptor(config, logger, verbose=True,
     logger.info("✓ Inspection Engine configured on raptor")
     return True
 
-def run_dbtraffic_pgsql_on_raptor(config, logger, verbose=True, **kwargs):
+def run_dbtraffic_pgsql_on_raptor(config, logger, verbose=True, *,
+                                  dbtraffic_dir: str,
+                                  dbtraffic_config: str,
+                                  run_duration: int,
+                                  run_speed: str,
+                                  **kwargs):
 
     _header(logger, "RUN DBTRAFFIC PGSQL ON RAPTOR")
 
-    base = "/opt/guardium_tz_bootcamp_automation/upload/guardium_notes_dbtraffic"
+    base = dbtraffic_dir
     for cmd in [
-        f"bash -c 'cd {base} && source venv/bin/activate && guardium-notes-dbtraffic --config config/pgsql.yaml rebuild'",
-        f"bash -c 'cd {base} && source venv/bin/activate && guardium-notes-dbtraffic --config config/pgsql.yaml run --duration 1 --speed fast'",
+        f"bash -c 'cd {base} && source venv/bin/activate && guardium-notes-dbtraffic --config {dbtraffic_config} rebuild'",
+        f"bash -c 'cd {base} && source venv/bin/activate && guardium-notes-dbtraffic --config {dbtraffic_config} run --duration {run_duration} --speed {run_speed}'",
     ]:
         logger.info(f"➜ {cmd}")
         result = execute_local_command(cmd, logger=logger, verbose=verbose)
@@ -156,8 +169,13 @@ def run_dbtraffic_pgsql_on_raptor(config, logger, verbose=True, **kwargs):
     logger.info("✓ dbtraffic pgsql completed on raptor")
     return True
 
-def add_postgres_app_profile_member(config, logger, verbose=True,
-                                    cm_appliance="cm", **kwargs):
+def add_postgres_app_profile_member(config, logger, verbose=True, *,
+                                    cm_appliance: str,
+                                    group_desc: str,
+                                    tuple_parameter2: str,
+                                    tuple_parameter3: str,
+                                    tuple_parameter5: str,
+                                    **kwargs):
 
     _header(logger, "ADD POSTGRES APP PROFILE MEMBER")
 
@@ -166,13 +184,13 @@ def add_postgres_app_profile_member(config, logger, verbose=True,
         logger.error("✗ Raptor IP not found in machines config")
         return False
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
-    member = f"{raptor_ip}+POSTGRESQL CLIENT PROGRAM+APPUSER%+{raptor_ip}+%"
-    group_desc = "Postgres application profiles"
+    member = f"{raptor_ip}+{tuple_parameter2}+{tuple_parameter3}+{raptor_ip}+{tuple_parameter5}"
 
     api = create_guardium_api(config, logger, cm_appliance)
     api.get_token(username='demo', password=pwd)
@@ -182,15 +200,15 @@ def add_postgres_app_profile_member(config, logger, verbose=True,
     logger.info(f"✓ Member added to group '{group_desc}'")
     return True
 
-def update_tuple_for_policy(config, logger, verbose=True,
-                            cm_appliance="cm",
-                            group_desc="Postgres application profiles",
-                            tuple_parameter2="POSTGRESQL CLIENT PROGRAM",
-                            tuple_parameter3="APPUSER%",
-                            tuple_parameter5="%",
-                            reinstall_policy_name="Application data access control",
-                            reinstall_target_host="coll1.demo.guardium",
-                            debug=False, **kwargs):
+def update_tuple_for_policy(config, logger, verbose=True, *,
+                            cm_appliance: str,
+                            group_desc: str,
+                            tuple_parameter2: str,
+                            tuple_parameter3: str,
+                            tuple_parameter5: str,
+                            reinstall_policy_name: str,
+                            reinstall_target_host: str,
+                            debug: bool = False, **kwargs):
 
     _header(logger, "UPDATE TUPLE FOR POLICY")
 
@@ -199,9 +217,10 @@ def update_tuple_for_policy(config, logger, verbose=True,
         logger.error("✗ Raptor IP not found in machines config")
         return False
 
-    pwd = config.get_custom_variable('pwd')
-    if not pwd:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        pwd = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, cm_appliance)
@@ -228,12 +247,16 @@ def update_tuple_for_policy(config, logger, verbose=True,
     return True
 
 
-def install_app_data_access_policy(config, logger, verbose=True,
-                                   cm_appliance="cm", collector_appliance="coll1",
-                                   policy_name="Application data access control",
-                                   definitions_dir: str = "/opt/guardium_tz_bootcamp_automation/upload/source_files/exports/",
-                                   debug=False, **kwargs):
-    from core.guardium_rest_api import create_guardium_api
+def install_app_data_access_policy(config, logger, verbose=True, *,
+                                   cm_appliance: str,
+                                   collector_appliance: str,
+                                   policy_name: str,
+                                   definitions_dir: str,
+                                   definition_files: list,
+                                   install_max_retries: int,
+                                   install_retry_delay: int,
+                                   max_attempts: int,
+                                   debug: bool = False, **kwargs):
 
     _header(logger, "INSTALL APP DATA ACCESS POLICY")
 
@@ -247,22 +270,23 @@ def install_app_data_access_policy(config, logger, verbose=True,
         logger.error(f"✗ No IP for collector '{collector_appliance}'")
         return False
 
-    demo_password = config.get_custom_variable('pwd')
-    if not demo_password:
-        logger.error("✗ pwd not found in custom_variables")
+    try:
+        demo_password = get_wallet_secret(config, 'pwd')
+    except Exception as e:
+        logger.error(f"✗ Failed to get 'pwd' from wallet: {type(e).__name__}: {e}")
         return False
 
     api = create_guardium_api(config, logger, appliance_name=cm_appliance)
     api.get_token(username='demo', password=demo_password)
     logger.info("✓ Authenticated")
 
-    for outer_attempt in range(1, 3):
-        logger.info(f"➜ install_policy attempt {outer_attempt}/2")
+    for outer_attempt in range(1, max_attempts + 1):
+        logger.info(f"➜ install_policy attempt {outer_attempt}/{max_attempts}")
         result = api.install_policy(
             policy=policy_name,
             api_target_host=collector_ip,
-            max_retries=5,
-            retry_delay=120,
+            max_retries=install_max_retries,
+            retry_delay=install_retry_delay,
             debug=debug
         )
         error_code = result.get('ErrorCode') or result.get('ID', '0')
@@ -273,10 +297,11 @@ def install_app_data_access_policy(config, logger, verbose=True,
             return True
 
         if error_code == '3001':
-            logger.warning(f"⚠ Policy not found (Code=3001) — re-importing definitions (attempt {outer_attempt}/2)")
+            logger.warning(f"⚠ Policy not found (Code=3001) — re-importing definitions (attempt {outer_attempt}/{max_attempts})")
             if not import_policies_reports_dashboard(
                 config=config, logger=logger, verbose=verbose,
-                cm_appliance=cm_appliance, definitions_dir=definitions_dir, debug=debug
+                cm_appliance=cm_appliance, definitions_dir=definitions_dir,
+                definition_files=definition_files, debug=debug
             ):
                 logger.error("✗ Re-import of definitions failed")
                 return False
