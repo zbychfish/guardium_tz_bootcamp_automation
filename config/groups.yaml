@@ -1199,7 +1199,7 @@ groups:
     name: "VA API"
     description: "Import VA dashboard and Oracle security assessment definitions"
     deployed_with: [standard_demo]
-    dependencies: [policies_reports_part1]
+    dependencies: [va_basics, oracle_lab]
     stages:
       - name: import_va_api_definitions
         function: import_va_api_definitions

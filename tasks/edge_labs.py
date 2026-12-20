@@ -841,11 +841,11 @@ def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
             ("firewall-cmd --reload",                                   "reload firewall"),
         ]:
             logger.info(f"  ➜ {desc}...")
-            result = ssh.execute_command(cmd, print_output=verbose)
+            result = ssh.execute_command(cmd, print_output=False)
             if result['rc'] != 0:
                 logger.error(f"✗ Failed to {desc}: {result['stderr']}")
                 return False
-            logger.info(f"  ✓ {desc}")
+            logger.info(f"  ✓ {desc}: {result['stdout'].strip()}")
     finally:
         ssh.disconnect()
 
