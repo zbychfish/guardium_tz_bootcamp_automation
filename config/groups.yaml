@@ -456,7 +456,7 @@ groups:
     name: "GIM Lab"
     description: "Install GIM on raptor, import GIM modules, and install STAP agent"
     deployed_with: [gim]
-    dependencies: [database_preparations]
+    dependencies: [setup_appliances]
     stages:
      
       - name: import_gim_modules
