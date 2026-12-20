@@ -1533,10 +1533,12 @@ groups:
       - name: configure_stap_for_edge_on_ceratops
         function: configure_stap_for_edge_on_ceratops
         module: tasks.edge_labs
-        description: "Get WIN/WIN_TLS ports via REST API v2, set WINSTAP params via GIM API on ceratops, schedule install"
+        description: "Get WIN/WIN_TLS ports via REST API v2, open them in firewalld on sauropod, set WINSTAP params via GIM API on ceratops, schedule install"
         args:
           cm_appliance: "cm"
           edge_name: "sauropod"
+          ssh_username: "root"
+          ssh_port: 2223
           installation_delay: 10
           check_interval: 30
           debug: false

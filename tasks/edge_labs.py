@@ -780,6 +780,8 @@ def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
                                         *,
                                         cm_appliance: str,
                                         edge_name: str,
+                                        ssh_username: str,
+                                        ssh_port: int,
                                         installation_delay: int,
                                         check_interval: int,
                                         debug=False, **kwargs):
@@ -825,6 +827,27 @@ def configure_stap_for_edge_on_ceratops(config, logger, verbose=True,
         return False
     logger.info(f"  WIN → {win_port}")
     logger.info(f"  WIN_TLS → {win_tls_port}")
+
+    logger.info(f"➜ Opening ports {win_port}/tcp and {win_tls_port}/tcp on sauropod...")
+    ssh = SSHClient(host=sauropod_ip, username=ssh_username,
+                    port=ssh_port, timeout=30)
+    try:
+        if not ssh.connect():
+            logger.error("✗ Failed to connect to sauropod")
+            return False
+        for cmd, desc in [
+            (f"firewall-cmd --permanent --add-port={win_port}/tcp",     f"allow {win_port}/tcp"),
+            (f"firewall-cmd --permanent --add-port={win_tls_port}/tcp", f"allow {win_tls_port}/tcp"),
+            ("firewall-cmd --reload",                                   "reload firewall"),
+        ]:
+            logger.info(f"  ➜ {desc}...")
+            result = ssh.execute_command(cmd, print_output=verbose)
+            if result['rc'] != 0:
+                logger.error(f"✗ Failed to {desc}: {result['stderr']}")
+                return False
+            logger.info(f"  ✓ {desc}")
+    finally:
+        ssh.disconnect()
 
     api = create_guardium_api(config, logger, cm_appliance)
     api.get_token(username='demo', password=pwd)
